@@ -112,6 +112,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (VoiceOutputManager.isTtsEnabled(getApplication())) {
                         VoiceOutputManager.speak(payload.response)
                     }
+
+                    // Execute supported device actions (app launch, etc.)
+                    handleActionPayload(payload.action)
                 },
                 onFailure = { err ->
                     _uiState.update {
@@ -138,5 +141,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+
+    private fun handleActionPayload(action: ActionPayload?) {
+        if (action?.type == "app_launch" && !action.target.isNullOrBlank()) {
+            val target = action.target.lowercase().trim()
+            val context = getApplication<Application>()
+            try {
+                val intent = when (target) {
+                    "settings" -> android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                    "camera" -> android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                    "browser", "chrome" -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com"))
+                    "whatsapp" -> context.packageManager.getLaunchIntentForPackage("com.whatsapp")
+                    "youtube" -> context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+                    "spotify" -> context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+                    else -> {
+                        val pm = context.packageManager
+                        val installed = pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
+                        val match = installed.find { app ->
+                            val label = pm.getApplicationLabel(app).toString().lowercase()
+                            label.contains(target) || app.packageName.lowercase().contains(target)
+                        }
+                        if (match != null) pm.getLaunchIntentForPackage(match.packageName) else null
+                    }
+                }
+                if (intent != null) {
+                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }
+            } catch (_: Exception) {}
+        }
     }
 }

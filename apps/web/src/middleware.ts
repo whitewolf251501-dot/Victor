@@ -2,16 +2,29 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 export async function middleware(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
+  const { pathname } = request.nextUrl;
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  // If Supabase URL or anon key is not configured, redirect all routes to /setup
   if (!supabaseUrl || !supabaseAnonKey) {
-    return supabaseResponse;
+    if (!pathname.startsWith('/setup') && !pathname.startsWith('/api/setup')) {
+      const setupUrl = request.nextUrl.clone();
+      setupUrl.pathname = '/setup';
+      return NextResponse.redirect(setupUrl);
+    }
+    return NextResponse.next();
   }
+
+  // Allow /setup and /api/setup even if configured
+  if (pathname.startsWith('/setup') || pathname.startsWith('/api/setup')) {
+    return NextResponse.next();
+  }
+
+  let supabaseResponse = NextResponse.next({
+    request,
+  });
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
@@ -31,17 +44,32 @@ export async function middleware(request: NextRequest) {
   });
 
   // IMPORTANT: Do not run complex code between createServerClient and supabase.auth.getUser()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const authHeader = request.headers.get('authorization');
+  let user = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7);
+    const { data } = await supabase.auth.getUser(token);
+    user = data.user;
+  }
+  if (!user) {
+    const { data } = await supabase.auth.getUser();
+    user = data.user;
+  }
 
-  const { pathname } = request.nextUrl;
-
-  // Unprotected routes: /login, /api/auth/*
-  const isAuthRoute = pathname === '/login' || pathname.startsWith('/api/auth');
+  // Unprotected routes: /login, /api/auth/*, /api/settings/active-provider
+  const isAuthRoute =
+    pathname === '/login' ||
+    pathname.startsWith('/api/auth') ||
+    pathname === '/api/settings/active-provider';
 
   // If user is not authenticated and trying to access a protected route
   if (!user && !isAuthRoute) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Valid session required.' },
+        { status: 401 }
+      );
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     return NextResponse.redirect(loginUrl);
@@ -66,6 +94,6 @@ export const config = {
      * - favicon.ico (favicon file)
      * - static asset extensions
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|glb)$).*)',
   ],
 };

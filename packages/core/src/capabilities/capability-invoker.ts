@@ -106,6 +106,16 @@ export class CapabilityInvoker {
     // 4. Resolve Registered Adapter
     const adapter = this.registry.getAdapter(capabilityId, version);
 
+    if (!adapter) {
+      return ResultNormalizer.normalizeFailure(
+        capabilityId,
+        effectiveVersion,
+        `No executable adapter registered for capability '${capabilityId}'. Real executor required.`,
+        'NOT_IMPLEMENTED',
+        Date.now() - startTime
+      ) as NormalizedCapabilityResult<T>;
+    }
+
     // 5. Construct VTE Execution Envelope
     const envelope: ExecutionEnvelope = {
       executionId: randomUUID() as ExecutionId,
@@ -124,11 +134,7 @@ export class CapabilityInvoker {
 
     // 6. Execute Strictly Through System 6 Authority Engine
     try {
-      const adapterExecutor = adapter
-        ? () => adapter.execute(validatedParams, { timeoutMs: envelope.timeoutMs })
-        : async () => ({
-            data: { executed: true, capabilityId, params: validatedParams },
-          });
+      const adapterExecutor = () => adapter.execute(validatedParams, { timeoutMs: envelope.timeoutMs });
 
       const execResult = await this.authorityEngine.executeEnvelope<T>(envelope, adapterExecutor as any);
 

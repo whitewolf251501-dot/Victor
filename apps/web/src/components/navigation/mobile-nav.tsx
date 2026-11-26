@@ -48,7 +48,7 @@ export function MobileNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#111118]/95 backdrop-blur-md border-t border-[#2a2a3a] px-3 py-2 flex items-center justify-around">
+    <nav className="md:hidden max-h-[500px]:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#111118]/95 backdrop-blur-md border-t border-[#2a2a3a] px-3 py-2 flex items-center justify-around">
       {NAV_ITEMS.map((item) => {
         const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
         return (

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -26,15 +27,17 @@ import com.velmora.vic.auth.AuthViewModel
 import com.velmora.vic.auth.LoginScreen
 import com.velmora.vic.chat.ChatScreen
 import com.velmora.vic.chat.ChatViewModel
+import com.velmora.vic.deck.ControlDeckScreen
 import com.velmora.vic.memories.MemoriesScreen
 import com.velmora.vic.memories.MemoriesViewModel
 import com.velmora.vic.settings.SettingsScreen
 import com.velmora.vic.ui.theme.*
 
 sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
+    object Deck : Screen("deck", "CONTROL DECK", Icons.Default.Dashboard)
     object Chat : Screen("chat", "DIRECTIVE", Icons.AutoMirrored.Filled.Chat)
     object Memories : Screen("memories", "MEMORY", Icons.Default.Memory)
-    object Settings : Screen("settings", "TERMINAL", Icons.Default.Settings)
+    object Settings : Screen("settings", "SETTINGS", Icons.Default.Settings)
 }
 
 @Composable
@@ -49,6 +52,7 @@ fun VicNavGraph(
     val currentRoute = navBackStackEntry?.destination?.route
 
     val bottomNavItems = listOf(
+        Screen.Deck,
         Screen.Chat,
         Screen.Memories,
         Screen.Settings
@@ -57,7 +61,8 @@ fun VicNavGraph(
     Scaffold(
         containerColor = VictorBackground,
         bottomBar = {
-            if (currentRoute in bottomNavItems.map { it.route }) {
+            // Keep fullscreen cockpit clean when on Control Deck
+            if (currentRoute != Screen.Deck.route && currentRoute in bottomNavItems.map { it.route }) {
                 NavigationBar(
                     containerColor = VictorSurface,
                     modifier = Modifier.border(1.dp, VictorBorder)
@@ -77,7 +82,7 @@ fun VicNavGraph(
                                     text = screen.title,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 10.sp
+                                    fontSize = 9.sp
                                 )
                             },
                             selected = isSelected,
@@ -107,14 +112,22 @@ fun VicNavGraph(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = if (authState.isAuthenticated) Screen.Chat.route else "login",
-            modifier = Modifier.padding(innerPadding)
+            startDestination = Screen.Deck.route,
+            modifier = Modifier.padding(if (currentRoute == Screen.Deck.route) androidx.compose.foundation.layout.PaddingValues(0.dp) else innerPadding)
         ) {
+            composable(Screen.Deck.route) {
+                ControlDeckScreen(
+                    onNavigateToChat = { navController.navigate(Screen.Chat.route) },
+                    onNavigateToMemories = { navController.navigate(Screen.Memories.route) },
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                )
+            }
+
             composable("login") {
                 LoginScreen(
                     viewModel = authViewModel,
                     onLoginSuccess = {
-                        navController.navigate(Screen.Chat.route) {
+                        navController.navigate(Screen.Deck.route) {
                             popUpTo("login") { inclusive = true }
                         }
                     }

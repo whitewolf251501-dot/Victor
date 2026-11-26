@@ -31,9 +31,16 @@ data class ChatRequestBody(
 )
 
 @Serializable
+data class ActionPayload(
+    val type: String? = null,
+    val target: String? = null
+)
+
+@Serializable
 data class ChatResponsePayload(
     val response: String,
     val conversationId: String,
     val messageId: String? = null,
-    val approvalToken: String? = null
+    val approvalToken: String? = null,
+    val action: ActionPayload? = null
 )

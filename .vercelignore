@@ -1,0 +1,9 @@
+apps/android/
+node_modules/
+.next/
+build/
+dist/
+.git/
+*.apk
+*.zip
+.turbo/

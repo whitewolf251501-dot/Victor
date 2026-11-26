@@ -59,8 +59,8 @@ export default async function DashboardLayout({
           </div>
         </header>
 
-        {/* Page Children (Padding bottom on mobile for MobileNav) */}
-        <main className="flex-1 overflow-y-auto pb-16 md:pb-0 relative flex flex-col">
+        {/* Page Children (Padding bottom on mobile for MobileNav, none on landscape or desktop) */}
+        <main className="flex-1 overflow-y-auto pb-16 md:pb-0 max-h-[500px]:pb-0 relative flex flex-col">
           <ErrorBoundary>
             {children}
           </ErrorBoundary>

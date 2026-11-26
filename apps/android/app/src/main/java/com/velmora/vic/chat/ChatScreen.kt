@@ -121,10 +121,13 @@ fun ChatScreen(
                 color = VictorBackground,
                 border = androidx.compose.foundation.BorderStroke(1.dp, VictorBorder)
             ) {
-                WolfAvatar(
+                var enable3d by remember { mutableStateOf(false) }
+                WolfCompanion3DView(
                     isThinking = uiState.isThinking,
                     isListening = voiceState == VoiceInputState.LISTENING,
-                    modifier = Modifier.padding(vertical = 12.dp)
+                    enable3D = enable3d,
+                    onToggle3D = { enable3d = !enable3d },
+                    modifier = Modifier.padding(vertical = 8.dp)
                 )
             }
 

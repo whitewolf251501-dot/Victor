@@ -1,0 +1,56 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+
+export async function GET() {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      const { data: activeSetting } = await supabase
+        .from('user_api_settings')
+        .select('provider, model_override, is_active')
+        .eq('owner_id', user.id)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (activeSetting) {
+        return NextResponse.json({
+          provider: activeSetting.provider,
+          model:
+            activeSetting.model_override ||
+            (activeSetting.provider === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini'),
+          hasKey: true,
+        });
+      }
+    }
+
+    // Fallback to environment variables
+    if (process.env.GEMINI_API_KEY) {
+      return NextResponse.json({
+        provider: 'gemini',
+        model: 'gemini-1.5-pro',
+        hasKey: true,
+      });
+    }
+
+    if (process.env.OPENAI_API_KEY) {
+      return NextResponse.json({
+        provider: 'openai',
+        model: process.env.OPENAI_MODEL_NAME || 'gpt-4o-mini',
+        hasKey: true,
+      });
+    }
+
+    return NextResponse.json({
+      provider: null,
+      model: null,
+      hasKey: false,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    return NextResponse.json({ error: message, hasKey: false }, { status: 500 });
+  }
+}

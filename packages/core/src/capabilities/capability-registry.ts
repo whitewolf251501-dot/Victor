@@ -8,15 +8,22 @@ import type {
   CapabilityId,
 } from '@victor/shared';
 import type { CapabilityAdapter } from './adapter-interface';
+import { BUILTIN_ADAPTERS } from './builtin-adapters';
 
 export class CapabilityRegistry {
   private readonly capabilities = new Map<string, CapabilityDefinition>();
   private readonly adapters = new Map<string, CapabilityAdapter>();
   private readonly healthStatuses = new Map<string, { status: CapabilityHealthStatus; error?: string; checkedAt: string }>();
 
-  constructor(initialCapabilities: CapabilityDefinition[] = []) {
+  constructor(
+    initialCapabilities: CapabilityDefinition[] = [],
+    initialAdapters: CapabilityAdapter[] = BUILTIN_ADAPTERS
+  ) {
     for (const capability of initialCapabilities) {
       this.register(capability);
+    }
+    for (const adapter of initialAdapters) {
+      this.registerAdapter(adapter);
     }
   }
 

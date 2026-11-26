@@ -36,12 +36,20 @@ class ChatRepository(private val context: Context) {
             val token = session?.accessToken ?: VicSessionManager.getAccessToken(context)
                 ?: throw IllegalStateException("Active authentication token not found. Please log in.")
 
-            val url = "${VicConfig.webApiUrl}/api/victor/chat"
+            val contextPrompt = com.velmora.vic.core.VictorContextStore.getCurrentContextPrompt()
+            val finalMessage = if (!contextPrompt.isNullOrBlank()) {
+                "$contextPrompt\n$message"
+            } else {
+                message
+            }
+
+            val baseUrl = VicConfig.getEffectiveWebApiUrl(context)
+            val url = "$baseUrl/api/victor/chat"
             val response: HttpResponse = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $token")
                 setBody(ChatRequestBody(
-                    message = message,
+                    message = finalMessage,
                     conversationId = conversationId,
                     deviceType = "android"
                 ))

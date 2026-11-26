@@ -27,3 +27,10 @@ Thumbs.db
 
 *.tsbuildinfo
 supabase/.temp/
+
+# Browser test profiles & scratch
+.chrome_cdp_profile/
+.chrome_test_profile/
+.scratch_dashboard/
+.vercel/
+

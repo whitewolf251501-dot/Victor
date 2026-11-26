@@ -189,4 +189,24 @@ describe('System 5: CapabilityInvoker Specification Suite', () => {
     const approvalReq = ResultNormalizer.normalizeApprovalRequired('vic.test' as CapabilityId, '1.0.0', 'tok-1');
     assert.equal(approvalReq.success, false);
   });
+
+  it('AC-07 - Missing adapter returns NOT_IMPLEMENTED error code and never claims success', async () => {
+    // Registry with capability but NO adapter passed
+    const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES, []);
+    const engine = new AuthorityEngine(registry);
+    const invoker = new CapabilityInvoker(registry, engine);
+
+    const context = createOwnerContext();
+    const result = await invoker.invoke(
+      {
+        capabilityId: 'vic.memory.read' as CapabilityId,
+      },
+      context
+    );
+
+    assert.equal(result.success, false);
+    assert.equal(result.state, 'failed');
+    assert.equal(result.errorCode, 'NOT_IMPLEMENTED');
+    assert(result.error?.includes('No executable adapter registered'));
+  });
 });

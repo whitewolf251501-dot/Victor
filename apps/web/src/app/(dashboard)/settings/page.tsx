@@ -4,260 +4,529 @@ import React, { useState, useEffect } from 'react';
 import { signOutAction } from '@/app/(auth)/login/actions';
 import { WolfAvatar } from '@/components/victor/wolf-avatar';
 
+interface ProviderItem {
+  name: string;
+  provider_id: string;
+  is_configured: boolean;
+  is_active: boolean;
+  is_verified: boolean;
+  last_verified_at: string | null;
+  base_url: string | null;
+  model_override: string | null;
+}
+
+const PROVIDER_PRESETS: Record<string, { base_url: string | null; model: string }> = {
+  gemini: { base_url: null, model: 'gemini-2.0-flash' },
+  openai: { base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  groq: { base_url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  together: { base_url: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3-70b-chat-hf' },
+  mistral: { base_url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
+  brave: { base_url: null, model: 'brave-search-v1' },
+  custom: { base_url: '', model: '' },
+};
+
 export default function SettingsPage() {
+  const [activeTab, setActiveTab] = useState<'integrations' | 'profile'>('integrations');
+
+  // Integrations state
+  const [providers, setProviders] = useState<ProviderItem[]>([]);
+  const [isLoadingProviders, setIsLoadingProviders] = useState(true);
+  const [modalProvider, setModalProvider] = useState<ProviderItem | null>(null);
+  const [modalKey, setModalKey] = useState('');
+  const [modalBaseUrl, setModalBaseUrl] = useState('');
+  const [modalModel, setModalModel] = useState('');
+  const [isSavingKey, setIsSavingKey] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    providerId: string;
+    success?: boolean;
+    latency_ms?: number;
+    error?: string;
+  } | null>(null);
+  const [isTestingProvider, setIsTestingProvider] = useState<string | null>(null);
+
+  // Profile state
   const [displayName, setDisplayName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerId, setOwnerId] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [ttsEnabled, setTtsEnabled] = useState(true);
 
+  const fetchProviders = async () => {
+    try {
+      setIsLoadingProviders(true);
+      const res = await fetch('/api/settings/api-keys');
+      if (res.ok) {
+        const data = await res.json();
+        setProviders(data.providers || []);
+      }
+    } catch (err) {
+      console.error('Failed to load API keys:', err);
+    } finally {
+      setIsLoadingProviders(false);
+    }
+  };
+
   useEffect(() => {
-    // Load local TTS preference
+    fetchProviders();
+
+    // Fetch profile
+    fetch('/api/victor/profile')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.profile) {
+          setDisplayName(data.profile.displayName || '');
+          setOwnerEmail(data.profile.email || '');
+          setOwnerId(data.profile.id || '');
+        }
+      })
+      .catch(() => {});
+
     const savedTts = localStorage.getItem('vic_tts_enabled');
     if (savedTts !== null) {
       setTtsEnabled(savedTts === 'true');
     }
   }, []);
 
-  const handleToggleTts = () => {
-    const nextState = !ttsEnabled;
-    setTtsEnabled(nextState);
-    localStorage.setItem('vic_tts_enabled', String(nextState));
+  const openConfigModal = (p: ProviderItem) => {
+    setModalProvider(p);
+    setModalKey('');
+    setModalBaseUrl(p.base_url || PROVIDER_PRESETS[p.provider_id]?.base_url || '');
+    setModalModel(p.model_override || PROVIDER_PRESETS[p.provider_id]?.model || '');
+    setTestResult(null);
   };
 
-  useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const res = await fetch('/api/victor/profile');
-        if (res.ok) {
-          const data = await res.json();
-          setDisplayName(data.profile.displayName || '');
-          setOwnerEmail(data.profile.email || '');
-          setOwnerId(data.profile.id || '');
-        }
-      } catch (err) {
-        console.error('Failed to load profile:', err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchProfile();
-  }, []);
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!displayName.trim()) return;
-
-    setIsSaving(true);
-    setSaveStatus(null);
+  const handleSaveModal = async () => {
+    if (!modalProvider) return;
+    setIsSavingKey(true);
     try {
-      const res = await fetch('/api/victor/profile', {
-        method: 'PATCH',
+      const res = await fetch('/api/settings/api-keys', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName: displayName.trim() }),
+        body: JSON.stringify({
+          provider: modalProvider.provider_id,
+          api_key: modalKey,
+          base_url: modalBaseUrl || null,
+          model_override: modalModel || null,
+        }),
       });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Failed to update profile');
+      if (res.ok) {
+        setModalProvider(null);
+        await fetchProviders();
       }
-
-      setSaveStatus('Display identifier updated successfully.');
-      setTimeout(() => setSaveStatus(null), 3000);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update profile';
-      setSaveStatus(`Error: ${msg}`);
+    } catch (err) {
+      console.error('Failed to save key:', err);
     } finally {
-      setIsSaving(false);
+      setIsSavingKey(false);
+    }
+  };
+
+  const handleSetActive = async (providerId: string) => {
+    try {
+      const res = await fetch('/api/settings/api-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: providerId,
+          is_active: true,
+        }),
+      });
+      if (res.ok) {
+        await fetchProviders();
+      }
+    } catch (err) {
+      console.error('Failed to set active:', err);
+    }
+  };
+
+  const handleRemoveKey = async (providerId: string) => {
+    if (!confirm(`Remove API key for ${providerId}?`)) return;
+    try {
+      const res = await fetch('/api/settings/api-keys', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerId }),
+      });
+      if (res.ok) {
+        await fetchProviders();
+      }
+    } catch (err) {
+      console.error('Failed to delete key:', err);
+    }
+  };
+
+  const handleTestProvider = async (providerId: string) => {
+    setIsTestingProvider(providerId);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/settings/api-keys/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerId }),
+      });
+      const data = await res.json();
+      setTestResult({
+        providerId,
+        success: data.success,
+        latency_ms: data.latency_ms,
+        error: data.error,
+      });
+      if (data.success) {
+        await fetchProviders();
+      }
+    } catch (err: any) {
+      setTestResult({
+        providerId,
+        success: false,
+        error: err.message || 'Connection test failed',
+      });
+    } finally {
+      setIsTestingProvider(null);
+    }
+  };
+
+  const handleTestModalInPlace = async () => {
+    if (!modalProvider || !modalKey.trim()) return;
+    setIsTestingProvider(modalProvider.provider_id);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/settings/api-keys/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: modalProvider.provider_id,
+          api_key: modalKey.trim(),
+          base_url: modalBaseUrl || null,
+          model_override: modalModel || null,
+        }),
+      });
+      const data = await res.json();
+      setTestResult({
+        providerId: modalProvider.provider_id,
+        success: data.success,
+        latency_ms: data.latency_ms,
+        error: data.error,
+      });
+    } catch (err: any) {
+      setTestResult({
+        providerId: modalProvider.provider_id,
+        success: false,
+        error: err.message || 'Connection test failed',
+      });
+    } finally {
+      setIsTestingProvider(null);
     }
   };
 
   return (
-    <div className="flex-1 p-4 sm:p-8 max-w-4xl w-full mx-auto font-mono text-slate-200">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 max-w-5xl mx-auto w-full">
       {/* Top Header */}
-      <div className="flex items-center gap-3 mb-8 pb-4 border-b border-[#2a2a3a]">
-        <WolfAvatar state="idle" size="sm" />
+      <div className="flex items-center justify-between border-b border-[#2a2a3a] pb-4 mb-6">
         <div>
-          <h1 className="text-xl font-bold tracking-wider text-white">
-            SYSTEM SETTINGS & PROFILE
+          <h1 className="text-xl font-bold font-mono tracking-wider text-white">
+            SETTINGS & INTEGRATIONS
           </h1>
-          <p className="text-xs text-slate-400">
-            Owner credentials, theme enforcement, and execution parameters.
+          <p className="text-xs text-slate-400 font-mono">
+            Configure Victor&apos;s AI intelligence models, search providers, and preferences
           </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('integrations')}
+            className={`px-3 py-1.5 text-xs font-mono rounded-lg border transition-colors ${
+              activeTab === 'integrations'
+                ? 'bg-sky-500/10 border-sky-500/40 text-sky-400'
+                : 'border-[#2a2a3a] text-slate-400 hover:text-white'
+            }`}
+          >
+            AI Providers
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`px-3 py-1.5 text-xs font-mono rounded-lg border transition-colors ${
+              activeTab === 'profile'
+                ? 'bg-sky-500/10 border-sky-500/40 text-sky-400'
+                : 'border-[#2a2a3a] text-slate-400 hover:text-white'
+            }`}
+          >
+            Profile & Voice
+          </button>
         </div>
       </div>
 
-      <div className="space-y-8">
-        {/* Section 1: Owner Profile */}
-        <div className="p-6 rounded-lg bg-[#111118] border border-[#2a2a3a]">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-4 pb-2 border-b border-[#2a2a3a]">
-            Owner Identification
-          </h2>
+      {activeTab === 'integrations' && (
+        <div className="space-y-4">
+          <div className="bg-[#111118] border border-[#2a2a3a] rounded-xl p-4">
+            <h2 className="text-sm font-bold font-mono text-white mb-1">
+              Active Intelligence Providers
+            </h2>
+            <p className="text-xs text-slate-400 mb-4">
+              All credentials are stored securely in database table{' '}
+              <code className="text-sky-400">user_api_settings</code> and never exposed to the
+              client.
+            </p>
 
-          {isLoading ? (
-            <div className="space-y-3">
-              <div className="h-4 w-28 bg-[#2a2a3a] rounded animate-pulse" />
-              <div className="h-8 w-full bg-[#1a1a24] rounded animate-pulse" />
+            {isLoadingProviders ? (
+              <div className="text-xs font-mono text-slate-500 py-6 text-center">
+                Loading intelligence providers...
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {providers.map((p) => {
+                  const isCurrentTesting = isTestingProvider === p.provider_id;
+                  const currentTest =
+                    testResult && testResult.providerId === p.provider_id ? testResult : null;
+
+                  return (
+                    <div
+                      key={p.provider_id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-lg border border-[#2a2a3a] bg-[#1a1a24]/50 hover:border-[#38bdf8]/40 transition-colors gap-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-[#252533] border border-[#2a2a3a] flex items-center justify-center font-mono font-bold text-xs text-sky-400">
+                          {p.provider_id.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-white">{p.name}</span>
+                            {p.is_active && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold">
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-mono text-slate-500">
+                            {p.is_configured
+                              ? p.is_verified
+                                ? `Connected ✓ (${p.model_override || 'default model'})`
+                                : 'Configured (Unverified)'
+                              : 'Not configured'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+                        {currentTest && (
+                          <span
+                            className={`text-[11px] font-mono ${
+                              currentTest.success ? 'text-emerald-400' : 'text-red-400'
+                            }`}
+                          >
+                            {currentTest.success
+                              ? `✓ ${currentTest.latency_ms}ms`
+                              : `✗ Failed`}
+                          </span>
+                        )}
+
+                        {p.is_configured ? (
+                          <>
+                            {!p.is_active && p.provider_id !== 'brave' && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetActive(p.provider_id)}
+                                className="px-2.5 py-1 text-xs font-mono rounded bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30"
+                              >
+                                Set Active
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleTestProvider(p.provider_id)}
+                              disabled={isCurrentTesting}
+                              className="px-2.5 py-1 text-xs font-mono rounded bg-[#252533] hover:bg-[#2f2f42] text-slate-300 border border-[#2a2a3a]"
+                            >
+                              {isCurrentTesting ? 'Testing...' : 'Test'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openConfigModal(p)}
+                              className="px-2.5 py-1 text-xs font-mono rounded bg-[#252533] hover:bg-[#2f2f42] text-slate-300 border border-[#2a2a3a]"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveKey(p.provider_id)}
+                              className="px-2.5 py-1 text-xs font-mono rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openConfigModal(p)}
+                            className="px-3 py-1 text-xs font-mono rounded bg-sky-500 hover:bg-sky-400 text-black font-semibold"
+                          >
+                            Configure
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'profile' && (
+        <div className="bg-[#111118] border border-[#2a2a3a] rounded-xl p-6 space-y-6">
+          <div>
+            <h2 className="text-sm font-bold font-mono text-white mb-1">Owner Identity</h2>
+            <p className="text-xs text-slate-400">Authenticated commander session details</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono text-xs">
+            <div>
+              <span className="text-slate-500 block">CALLSIGN / NAME</span>
+              <span className="text-white font-semibold">{displayName || 'Commander'}</span>
             </div>
-          ) : (
-            <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-400 uppercase tracking-wider mb-1.5">
-                    Email Account
-                  </label>
-                  <input
-                    type="text"
-                    disabled
-                    value={ownerEmail}
-                    className="w-full px-3 py-2 rounded bg-[#161b22] border border-[#2a2a3a] text-slate-400 cursor-not-allowed"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-400 uppercase tracking-wider mb-1.5">
-                    Owner UUID
-                  </label>
-                  <input
-                    type="text"
-                    disabled
-                    value={ownerId}
-                    className="w-full px-3 py-2 rounded bg-[#161b22] border border-[#2a2a3a] text-slate-500 font-mono text-[10px] cursor-not-allowed truncate"
-                  />
-                </div>
+            <div>
+              <span className="text-slate-500 block">EMAIL</span>
+              <span className="text-white">{ownerEmail || '—'}</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">OWNER UUID</span>
+              <span className="text-slate-400 truncate block">{ownerId || '—'}</span>
+            </div>
+            <div>
+              <span className="text-slate-500 block">VOICE SYNTHESIS</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !ttsEnabled;
+                  setTtsEnabled(next);
+                  localStorage.setItem('vic_tts_enabled', String(next));
+                }}
+                className={`mt-1 px-2.5 py-1 rounded text-xs border ${
+                  ttsEnabled
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                TTS Output: {ttsEnabled ? 'ENABLED' : 'MUTED'}
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#2a2a3a] flex justify-end">
+            <button
+              type="button"
+              onClick={async () => {
+                await signOutAction();
+              }}
+              className="px-4 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-mono rounded-lg transition-colors"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Configuration Modal */}
+      {modalProvider && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#111118] border border-[#2a2a3a] rounded-xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#2a2a3a] mb-4">
+              <h3 className="text-sm font-bold font-mono text-white">
+                Configure {modalProvider.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalProvider(null)}
+                className="text-slate-400 hover:text-white text-xs font-mono"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-mono text-slate-400 mb-1">API KEY</label>
+                <input
+                  type="password"
+                  placeholder="Paste API Key..."
+                  value={modalKey}
+                  onChange={(e) => setModalKey(e.target.value)}
+                  className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
               </div>
 
-              <div>
-                <label className="block text-slate-400 uppercase tracking-wider mb-1.5">
-                  Display Identifier (Callsign)
-                </label>
-                <div className="flex gap-3">
+              {modalProvider.provider_id !== 'gemini' && modalProvider.provider_id !== 'brave' && (
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">BASE URL</label>
                   <input
                     type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    required
-                    placeholder="Commander / Shlok"
-                    className="flex-1 px-3 py-2 rounded bg-[#161b22] border border-[#2a2a3a] text-white focus:outline-none focus:border-sky-500"
+                    placeholder="https://api.openai.com/v1"
+                    value={modalBaseUrl}
+                    onChange={(e) => setModalBaseUrl(e.target.value)}
+                    className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
                   />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-mono text-slate-400 mb-1">
+                  MODEL OVERRIDE (OPTIONAL)
+                </label>
+                <input
+                  type="text"
+                  placeholder={PROVIDER_PRESETS[modalProvider.provider_id]?.model || 'default'}
+                  value={modalModel}
+                  onChange={(e) => setModalModel(e.target.value)}
+                  className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {testResult && testResult.providerId === modalProvider.provider_id && (
+                <div
+                  className={`p-2.5 rounded text-xs font-mono border ${
+                    testResult.success
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                  }`}
+                >
+                  {testResult.success
+                    ? `✓ Connection successful (${testResult.latency_ms}ms)`
+                    : `✗ ${testResult.error || 'Connection failed'}`}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-3 border-t border-[#2a2a3a]">
+                <button
+                  type="button"
+                  onClick={handleTestModalInPlace}
+                  disabled={isTestingProvider !== null || !modalKey.trim()}
+                  className="px-3 py-1.5 bg-[#252533] hover:bg-[#2f2f42] text-xs font-mono rounded text-slate-300 disabled:opacity-50"
+                >
+                  {isTestingProvider ? 'Testing...' : 'Test Connection'}
+                </button>
+
+                <div className="flex gap-2">
                   <button
-                    type="submit"
-                    disabled={isSaving || !displayName.trim()}
-                    className="px-4 py-2 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold transition-colors disabled:opacity-50"
+                    type="button"
+                    onClick={() => setModalProvider(null)}
+                    className="px-3 py-1.5 bg-[#1a1a24] text-xs font-mono rounded text-slate-400"
                   >
-                    {isSaving ? 'Updating...' : 'Update Callsign'}
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveModal}
+                    disabled={isSavingKey}
+                    className="px-4 py-1.5 bg-sky-500 hover:bg-sky-400 text-black font-semibold text-xs rounded transition-colors"
+                  >
+                    {isSavingKey ? 'Saving...' : 'Save'}
                   </button>
                 </div>
               </div>
-
-              {saveStatus && (
-                <div
-                  className={`p-2.5 rounded text-xs ${
-                    saveStatus.startsWith('Error')
-                      ? 'bg-red-950/40 text-red-400 border border-red-500/30'
-                      : 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/30'
-                  }`}
-                >
-                  {saveStatus}
-                </div>
-              )}
-            </form>
-          )}
-        </div>
-
-        {/* Section 2: Visual Interface Theme */}
-        <div className="p-6 rounded-lg bg-[#111118] border border-[#2a2a3a] text-xs">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-4 pb-2 border-b border-[#2a2a3a]">
-            Visual Theme
-          </h2>
-          <div className="flex items-center justify-between p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-            <div>
-              <span className="font-semibold text-white block mb-0.5">
-                OLED Obsidian Dark (Locked)
-              </span>
-              <span className="text-slate-400 text-[11px]">
-                Victor Noctis operates strictly in high-contrast tactical dark mode. No toggle is permitted.
-              </span>
-            </div>
-            <span className="px-2.5 py-1 rounded bg-[#1f293d] text-sky-400 font-bold text-[10px] border border-sky-500/30">
-              LOCKED ACTIVE
-            </span>
-          </div>
-        </div>
-
-        {/* Section 3: Audio & Voice Synthesis */}
-        <div className="p-6 rounded-lg bg-[#111118] border border-[#2a2a3a] text-xs">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-4 pb-2 border-b border-[#2a2a3a]">
-            Audio & Voice Synthesis
-          </h2>
-          <div className="flex items-center justify-between p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-            <div>
-              <span className="font-semibold text-white block mb-0.5">
-                Victor Speaks Responses (TTS)
-              </span>
-              <span className="text-slate-400 text-[11px]">
-                When enabled, Victor vocalizes responses using a calm, deep synthesized voice.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleTts}
-              className={`px-3.5 py-1.5 rounded font-mono font-bold text-xs transition-colors ${
-                ttsEnabled
-                  ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
-                  : 'bg-[#1a1a24] text-slate-400 border border-[#2a2a3a] hover:text-white'
-              }`}
-            >
-              {ttsEnabled ? 'ENABLED' : 'DISABLED'}
-            </button>
-          </div>
-        </div>
-
-        {/* Section 4: System & Architecture Info */}
-        <div className="p-6 rounded-lg bg-[#111118] border border-[#2a2a3a] text-xs space-y-3">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-4 pb-2 border-b border-[#2a2a3a]">
-            Architecture & Authority Telemetry
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
-            <div className="p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-              <span className="text-slate-500 block uppercase">Core Intelligence</span>
-              <span className="text-white font-bold">Gemini API (S02)</span>
-            </div>
-            <div className="p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-              <span className="text-slate-500 block uppercase">Memory Fabric</span>
-              <span className="text-white font-bold">Postgres Matrix (S03)</span>
-            </div>
-            <div className="p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-              <span className="text-slate-500 block uppercase">Authority Engine</span>
-              <span className="text-sky-400 font-bold">VTE (L0–L4)</span>
-            </div>
-            <div className="p-3 rounded bg-[#161b22] border border-[#2a2a3a]">
-              <span className="text-slate-500 block uppercase">Release Level</span>
-              <span className="text-white font-bold">v0.5.0-alpha</span>
             </div>
           </div>
         </div>
-
-        {/* Section 4: Danger Zone */}
-        <div className="p-6 rounded-lg bg-red-950/10 border border-red-900/40 text-xs">
-          <h2 className="text-sm font-bold text-red-400 uppercase tracking-wider mb-2">
-            Danger Zone
-          </h2>
-          <p className="text-slate-400 mb-4">
-            Terminate authenticated session across the active terminal. Requires owner re-authentication to resume Victor interactions.
-          </p>
-          <form action={signOutAction}>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-600/40 font-bold tracking-wider transition-colors"
-            >
-              DISENGAGE & SIGN OUT
-            </button>
-          </form>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

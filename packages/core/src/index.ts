@@ -16,6 +16,7 @@ export * from './conversation/context-assembler';
 export * from './conversation/conversation-summarizer';
 export * from './capabilities/capability-registry';
 export * from './capabilities/builtin-capabilities';
+export * from './capabilities/builtin-adapters';
 export * from './capabilities/schema-validator';
 export * from './capabilities/adapter-interface';
 export * from './capabilities/capability-invoker';

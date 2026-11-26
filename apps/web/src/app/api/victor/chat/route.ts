@@ -191,11 +191,22 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
 
-    // 1. Authenticate the request - reject if no valid session
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    // 1. Authenticate the request - reject if no valid session (supports cookies or Bearer token)
+    const authHeader = request.headers.get('authorization');
+    let user = null;
+    let authError = null;
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7);
+      const res = await supabase.auth.getUser(token);
+      user = res.data.user;
+      authError = res.error;
+    }
+    if (!user) {
+      const res = await supabase.auth.getUser();
+      user = res.data.user;
+      authError = res.error;
+    }
 
     if (authError || !user) {
       return NextResponse.json(
@@ -234,6 +245,29 @@ export async function POST(request: NextRequest) {
       .select('display_name')
       .eq('id', user.id)
       .maybeSingle();
+
+    // Fetch active API provider from user_api_settings (priority over env)
+    let activeApiSetting: {
+      provider: string;
+      api_key: string;
+      base_url?: string | null;
+      model_override?: string | null;
+    } | null = null;
+
+    try {
+      const { data: dbSetting } = await supabase
+        .from('user_api_settings')
+        .select('provider, api_key, base_url, model_override')
+        .eq('owner_id', user.id)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (dbSetting) {
+        activeApiSetting = dbSetting;
+      }
+    } catch {
+      // Table might not exist yet before migrations run
+    }
 
     const ownerName =
       profile?.display_name ??
@@ -282,6 +316,7 @@ export async function POST(request: NextRequest) {
 
     let victorResponse: string = '';
     let approvalToken: string | undefined;
+    let actionPayload: { type: string; target?: string; params?: any } | undefined;
 
     // Check for user confirmation/denial of a pending L3 approval
     const isConfirmation = isConfirmationMessage(message);
@@ -450,6 +485,13 @@ export async function POST(request: NextRequest) {
               } else {
                 victorResponse = `Action execution failed: ${execResult.error || 'Unknown error'}`;
               }
+            } else if (actionIntent.capabilityId === 'vic.app.launch') {
+              const targetApp = String(actionIntent.params.app || '');
+              victorResponse = `Opening ${targetApp}... Directive dispatched.`;
+              actionPayload = { type: 'app_launch', target: targetApp };
+            } else if (actionIntent.capabilityId === 'vic.message.draft') {
+              victorResponse = `Draft prepared for ${actionIntent.params.recipient || 'recipient'}: "${actionIntent.params.text || ''}".`;
+              actionPayload = { type: 'draft_message', params: actionIntent.params };
             } else {
               victorResponse = `Action attempted: ${actionIntent.actionName}. Result: Operation authorized (Level ${authResult.level}) and completed.`;
             }
@@ -482,11 +524,46 @@ export async function POST(request: NextRequest) {
             },
           ];
 
-          const gemini = new GeminiProvider();
-          const fallbackProvider = process.env.OPENAI_API_KEY
-            ? new OpenAICompatibleProvider()
-            : new DeterministicProvider({ defaultResponse: 'Tactical link established. Victor Noctis standing by.' });
-          const modelRouter = new ModelRouter({ primary: gemini, fallback: fallbackProvider, timeoutMs: 15000 });
+          // Resolve AI provider: DB key takes priority over env key; env key is fallback only
+          let primaryProvider: any = null;
+          let fallbackProvider: any = null;
+
+          if (activeApiSetting) {
+            if (activeApiSetting.provider === 'gemini') {
+              primaryProvider = new GeminiProvider(activeApiSetting.api_key);
+            } else {
+              primaryProvider = new OpenAICompatibleProvider({
+                baseUrl: activeApiSetting.base_url || undefined,
+                modelName: activeApiSetting.model_override || undefined,
+                apiKey: activeApiSetting.api_key,
+              });
+            }
+          } else if (process.env.GEMINI_API_KEY) {
+            primaryProvider = new GeminiProvider();
+          } else if (process.env.OPENAI_API_KEY) {
+            primaryProvider = new OpenAICompatibleProvider();
+          }
+
+          if (!primaryProvider) {
+            return NextResponse.json({
+              response:
+                "Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.",
+              requiresSetup: true,
+              conversationId: conversation.id,
+            });
+          }
+
+          fallbackProvider =
+            process.env.OPENAI_API_KEY && primaryProvider instanceof GeminiProvider
+              ? new OpenAICompatibleProvider()
+              : new DeterministicProvider({
+                  defaultResponse: 'Tactical link established. Victor Noctis standing by.',
+                });
+          const modelRouter = new ModelRouter({
+            primary: primaryProvider,
+            fallback: fallbackProvider,
+            timeoutMs: 15000,
+          });
 
           try {
             const routed = await modelRouter.generateResponse(historyWithCurrent, systemPrompt);
@@ -528,6 +605,14 @@ export async function POST(request: NextRequest) {
           } catch (genError: unknown) {
             const errorMsg =
               genError instanceof Error ? genError.message : 'Model generation failure';
+            if (errorMsg.includes('MISSING_API_KEY') || errorMsg.includes('not configured')) {
+              return NextResponse.json({
+                response:
+                  "Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.",
+                requiresSetup: true,
+                conversationId: conversation.id,
+              });
+            }
             return NextResponse.json(
               {
                 error: `[Victor Intelligence Error] Core model failed: ${errorMsg}`,
@@ -620,6 +705,7 @@ export async function POST(request: NextRequest) {
       conversationId: conversation.id,
       messageId: assistantMsg.id,
       approvalToken,
+      action: actionPayload,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Internal Server Error';
