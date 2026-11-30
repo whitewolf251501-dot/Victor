@@ -95,7 +95,7 @@ class WolfOverlay3DView @JvmOverloads constructor(
                   pointer-events: none;
                 }
               </style>
-              <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+              <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
               <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
             </head>
             <body>
@@ -134,7 +134,6 @@ class WolfOverlay3DView @JvmOverloads constructor(
 
                   const loader = new THREE.GLTFLoader();
                   const modelUrls = [
-                    'http://localhost:3000/retargeted_animations.glb',
                     '$baseUrl/retargeted_animations.glb',
                     '$baseUrl/models/wolf.glb'
                   ];
