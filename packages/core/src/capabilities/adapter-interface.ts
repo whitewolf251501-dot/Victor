@@ -4,12 +4,20 @@ import type {
   VerificationEvidence,
 } from '@victor/shared';
 
+export interface CapabilityExecutionContext {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  ownerId?: string;
+  supabase?: any;
+  registry?: any;
+}
+
 export interface CapabilityAdapter<TInput = Record<string, unknown>, TOutput = unknown> {
   readonly capabilityId: CapabilityId;
   readonly version: string;
   execute(
     params: TInput,
-    options?: { signal?: AbortSignal; timeoutMs?: number }
+    options?: CapabilityExecutionContext
   ): Promise<{ data?: TOutput; evidence?: Partial<VerificationEvidence> }>;
   checkHealth?(): Promise<{
     status: 'healthy' | 'degraded' | 'unhealthy';

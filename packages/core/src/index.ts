@@ -9,6 +9,7 @@ export * from './intelligence/victor-core';
 export * from './memory/memory-retriever';
 export * from './memory/memory-manager';
 export * from './memory/memory-extractor';
+export * from './memory/embedding-service';
 export * from './memory/knowledge-ingestor';
 export * from './memory/hybrid-retriever';
 export * from './conversation/conversation-manager';

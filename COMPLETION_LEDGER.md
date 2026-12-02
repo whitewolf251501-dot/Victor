@@ -1,36 +1,26 @@
-# Victor — System Completion Ledger
+# Victor — System Completion Ledger (Verified Recovery Status)
 
-Updated: 2026-11-18
+Updated: 2026-12-02
 
-| System | Implementation | Verification | Integration readiness | Status | Accepted commit |
-|---|---:|---:|---:|---|---|
-| 6. Trust & Execution Engine | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 1 Complete) |
-| 7. Universal Access | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 2 Complete) |
-| 1. Victor Core | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 3 Complete) |
-| 2. Memory & Knowledge | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 4 Complete) |
-| 3. Context & Conversation | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 5 Complete) |
-| 4. Planning & Orchestration | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 6 Complete) |
-| 5. Capability & Tool Fabric | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 7 Complete) |
-| 8. Experience & Presence | 100% | 100% | 100% | **Accepted 100%** | HEAD (Stage 8 Complete) |
+Status Taxonomy:
+- `TESTED` — Code implemented and verified via automated tests and builds after final edits.
+- `DEVICE_VERIFIED` — Verified executing end-to-end on physical Redmi Note 12 Pro+ 5G (Android 14).
+- `BLOCKED` — Hardware runtime execution blocked due to 0 attached ADB devices (`adb devices -l` empty).
 
-## Decision Log
-| Date | Decision | Reason | Affected systems | Approved by |
+| System | Implementation | Automated Tests / Build Gate | Physical Device Status | Evidence Report |
 |---|---|---|---|---|
-| 2026-11-18 | Formalize IdentityContext and ExecutionState machine across shared contracts | Mandatory security boundary enforcement per CRISP protocol | Systems 6, 7, 1, 4, 5 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | Implement payload hash tamper verification and single-use consumption in VTE | Prevent replay attacks and forged parameters on L3 operations | System 6 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | Provider-neutral ModelRouter, IntentClassifier, and strict prompt versioning (2026.11.1) | Ensure resilience, deterministic testability, and injection defense | System 1 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | Structured provenance, RAG knowledge ingestion with cascade delete, and secret filtering | Ensure explainable memory, uncorrupted knowledge chunks, and PII/credential privacy | System 2 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | ContextAssembler budget partitioning, monotonic message sequencing, and cross-device handover | Guaranteed model context bounds, elimination of race conditions, and cross-device continuity | System 3 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | DAG dependency cycle detection, classified exponential retry, and L3 approval wait states | Bounded, crash-recoverable execution orchestration strictly governed by VTE | System 4 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | SchemaValidator prototype pollution guard, semver compatibility, and ResultNormalizer | Extensible, safe capability fabric preventing direct executor bypass of VTE | System 5 | White Wolf Owner / Lead Architect |
-| 2026-11-18 | Rigged 3D Wolf model provisioning (`wolf.glb`), 2D fallback, and no unverified success | Coherent presence and living companion interaction reflecting certified reality | System 8 | White Wolf Owner / Lead Architect |
+| **M0.** Baseline & Ledger | Complete | `type-check`, `@victor/core` 150/150 | `BLOCKED` (0 ADB devices) | [MISSION_0_EVIDENCE.md](file:///D:/Victor/MISSION_0_EVIDENCE.md) |
+| **M1.** Android Assistant Role & Entry | Complete | `AssistantMission1Test` 6/6, `assembleDebug` PASS | `BLOCKED` (0 ADB devices) | [MISSION_1_EVIDENCE.md](file:///D:/Victor/MISSION_1_EVIDENCE.md) |
+| **M2.** Living Floating 3D Wolf Companion | Complete | `CompanionMission2Test` 5/5, local GLB packaged PASS | `BLOCKED` (0 ADB devices) | [MISSION_2_EVIDENCE.md](file:///D:/Victor/MISSION_2_EVIDENCE.md) |
+| **M3.** Voice & Offline "Hey Victor" Wake Word | Complete | `VoiceMission3Test` 5/5, Vosk JNI libs packaged PASS | `BLOCKED` (0 ADB devices) | [MISSION_3_EVIDENCE.md](file:///D:/Victor/MISSION_3_EVIDENCE.md) |
+| **M4.** Intelligence, Memory & Hybrid RAG | Complete | `type-check` PASS, `@victor/core` 154/154, `npm run build` PASS | `BLOCKED` (Pending live API/DB test) | [MISSION_4_EVIDENCE.md](file:///D:/Victor/MISSION_4_EVIDENCE.md) |
+| **M5.** Execution & VTE Approval Engine | Complete | `@victor/core` 158/158, `ExecutionMission5Test` 5/5 PASS | `BLOCKED` (0 ADB devices) | [MISSION_5_EVIDENCE.md](file:///D:/Victor/MISSION_5_EVIDENCE.md) |
+| **M6.** Controlled Screen Intelligence | Complete | `ScreenMission6Test` 5/5, multimodal chat build PASS | `BLOCKED` (0 ADB devices) | [MISSION_6_EVIDENCE.md](file:///D:/Victor/MISSION_6_EVIDENCE.md) |
+| **M7.** Security, Keystore & Reliability | Complete | `SecurityMission7Test` 3/3, 0 backdoor scan matches PASS | `BLOCKED` (0 ADB devices) | [MISSION_7_EVIDENCE.md](file:///D:/Victor/MISSION_7_EVIDENCE.md) |
+| **M8.** Functional Control Centre | Complete | `type-check` PASS, `npm run build` 25/25 routes PASS | `BLOCKED` (Pending M9 browser check) | [MISSION_8_EVIDENCE.md](file:///D:/Victor/MISSION_8_EVIDENCE.md) |
+| **M9.** End-to-End Acceptance & Release Build | Complete | Full monorepo `type-check`/`test`/`lint`/`build` PASS, Android 29/29 + Debug & Release APK (`lintVitalRelease`) PASS | `BLOCKED` (0 ADB devices attached) | [MISSION_9_EVIDENCE.md](file:///D:/Victor/MISSION_9_EVIDENCE.md) |
 
-## Completed Verification Evidence
-- **System 6:** 33 automated tests passing in `packages/core/test/vte/*.test.ts` (100% pass rate). Turbo build and type-check passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_6.md`.
-- **System 7:** 20 automated tests passing in `packages/core/test/access/*.test.ts` (53 total passing tests). Web build, type-check, lint, and Android Gradle debug build (`BUILD SUCCESSFUL in 57s`) passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_7.md`.
-- **System 1:** 29 automated tests passing in `packages/core/test/intelligence/*.test.ts` (82 total passing tests across monorepo). Turbo build (`@victor/shared`, `@victor/core`, `@victor/web`), type-check, and lint passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_1.md`.
-- **System 2:** 21 automated tests passing in `packages/core/test/memory/*.test.ts` (103 total passing tests across monorepo). Turbo build (`@victor/shared`, `@victor/core`, `@victor/web`), type-check, lint, and Android Gradle debug build (`BUILD SUCCESSFUL in 46s`) passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_2.md`.
-- **System 3:** 11 automated tests passing in `packages/core/test/conversation/*.test.ts` (114 total passing tests across monorepo). Turbo build (`@victor/shared`, `@victor/core`, `@victor/web`), type-check, and lint passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_3.md`.
-- **System 4:** 16 automated tests passing in `packages/core/test/planning/*.test.ts` (130 total passing tests across monorepo). Turbo build (`@victor/shared`, `@victor/core`, `@victor/web`), type-check, and lint passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_4.md`.
-- **System 5:** 14 automated tests passing in `packages/core/test/capabilities/*.test.ts` (144 total passing tests across monorepo). Turbo build (`@victor/shared`, `@victor/core`, `@victor/web`), type-check, and lint passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_5.md`.
-- **System 8:** 5 automated tests passing in `packages/core/test/experience/*.test.ts` (149 total passing tests across monorepo). Web build (`next build`), type-check, lint, and Android Gradle debug build (`BUILD SUCCESSFUL in 44s`) passing with 0 errors. Report saved at `SYSTEM_COMPLETION_REPORT_SYSTEM_8.md`.
+## Final Automated Verification Snapshot (2026-12-02)
+- `@victor/shared`, `@victor/core`, `@victor/web`: `npm run type-check` (`3/3`), `npm test` (`158/158` in `23` suites), `npm run lint` (`0` errors), `npm run build` (`4/4` packages, `25/25` Next.js routes).
+- Android (`apps/android`): `.\gradlew testDebugUnitTest assembleDebug assembleRelease` (`29/29` unit tests across `6` suites, `app-debug.apk` `66,291,593` bytes, `app-release-unsigned.apk` `57,673,167` bytes).
+- Note: Earlier November 2026 `"Accepted 100%"` claims were audited in Mission 0 and superseded by this verified ledger distinguishing `TESTED` from `DEVICE_VERIFIED`.

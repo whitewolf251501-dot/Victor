@@ -16,9 +16,9 @@ interface ProviderItem {
 }
 
 const PROVIDER_PRESETS: Record<string, { base_url: string | null; model: string }> = {
-  gemini: { base_url: null, model: 'gemini-2.0-flash' },
+  gemini: { base_url: null, model: 'gemini-3.5-flash' },
   openai: { base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  groq: { base_url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  groq: { base_url: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b' },
   together: { base_url: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3-70b-chat-hf' },
   mistral: { base_url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
   brave: { base_url: null, model: 'brave-search-v1' },

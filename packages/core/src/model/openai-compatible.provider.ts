@@ -23,7 +23,8 @@ export class OpenAICompatibleError extends Error {
   public static sanitizeMessage(raw: string): string {
     return raw
       .replace(/Bearer\s+[A-Za-z0-9_\-\.]{20,}/gi, 'Bearer [REDACTED_API_KEY]')
-      .replace(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED_API_KEY]');
+      .replace(/sk-[A-Za-z0-9]{20,}/g, '[REDACTED_API_KEY]')
+      .replace(/gsk_[A-Za-z0-9]{20,}/g, '[REDACTED_API_KEY]');
   }
 }
 

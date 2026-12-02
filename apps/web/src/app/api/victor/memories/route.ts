@@ -2,6 +2,10 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { MemoryManager } from '@victor/core';
 import {
+  authenticateRequest,
+  createUserEmbeddingService,
+} from '@/lib/victor/gateway-core';
+import {
   type MemoryCategory,
   type MemoryImportance,
   type MemoryProvenance,
@@ -27,13 +31,9 @@ export interface CreateMemoryBody {
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to access Victor memories.' },
         { status: 401 }
@@ -116,13 +116,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to store memories.' },
         { status: 401 }
@@ -182,6 +178,11 @@ export async function POST(request: NextRequest) {
     }
 
     const memoryManager = new MemoryManager(supabase, user.id);
+    const embedder = await createUserEmbeddingService(supabase, user.id);
+    const emb = embedder.isConfigured()
+      ? await embedder.embedText(content).catch(() => null)
+      : null;
+
     const createdMemory = await memoryManager.save(
       content,
       category,
@@ -191,6 +192,9 @@ export async function POST(request: NextRequest) {
         provenance: provenance ?? 'user_stated',
         confidence: confidence ?? 1.0,
         sourceRef,
+        embedding: emb?.vector,
+        embeddingModel: emb?.model,
+        embeddingVersion: emb?.version,
       }
     );
 

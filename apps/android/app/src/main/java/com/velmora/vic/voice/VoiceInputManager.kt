@@ -27,12 +27,16 @@ class VoiceInputManager(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private var silenceRunnable: Runnable? = null
     private var currentTranscript: String = ""
+    private var hasSubmittedCurrentSession = false
 
     private val _state = MutableStateFlow(VoiceInputState.IDLE)
     val state: StateFlow<VoiceInputState> = _state.asStateFlow()
 
     private val _transcript = MutableStateFlow("")
     val transcript: StateFlow<String> = _transcript.asStateFlow()
+
+    private val _rmsDb = MutableStateFlow(0f)
+    val rmsDb: StateFlow<Float> = _rmsDb.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -45,6 +49,8 @@ class VoiceInputManager(private val context: Context) {
     }
 
     fun startListening(
+        source: String = "voice_input",
+        allowSingleRetry: Boolean = true,
         onPermissionNeeded: () -> Unit,
         onAutoSubmit: (String) -> Unit
     ) {
@@ -54,15 +60,30 @@ class VoiceInputManager(private val context: Context) {
         }
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            _error.value = "Speech recognition is not available on this device."
+            val msg = "Speech recognition service is not available on this device."
+            _error.value = msg
             _state.value = VoiceInputState.ERROR
+            VoiceSessionCoordinator.onError(msg)
             return
         }
 
-        stopListening()
+        if (!VoiceSessionCoordinator.tryBeginVoiceSession(source)) {
+            return
+        }
+
+        startInternal(allowSingleRetry, onAutoSubmit)
+    }
+
+    private fun startInternal(
+        allowSingleRetry: Boolean,
+        onAutoSubmit: (String) -> Unit
+    ) {
+        cleanupRecognizer()
         _error.value = null
         _transcript.value = ""
+        _rmsDb.value = 0f
         currentTranscript = ""
+        hasSubmittedCurrentSession = false
 
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -74,7 +95,9 @@ class VoiceInputManager(private val context: Context) {
                     cancelSilenceTimer()
                 }
 
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    _rmsDb.value = rmsdB
+                }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
@@ -84,31 +107,40 @@ class VoiceInputManager(private val context: Context) {
 
                 override fun onError(errorCode: Int) {
                     cancelSilenceTimer()
-                    val msg = when (errorCode) {
-                        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-                        SpeechRecognizer.ERROR_CLIENT -> "Client error."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Insufficient microphone permissions."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network communication error."
-                        SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized."
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech service is busy."
-                        SpeechRecognizer.ERROR_SERVER -> "Recognition server error."
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech timeout."
-                        else -> "Speech recognition error: $errorCode"
+                    val isTransientBusy = errorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                    if (isTransientBusy && allowSingleRetry) {
+                        handler.postDelayed({
+                            startInternal(allowSingleRetry = false, onAutoSubmit = onAutoSubmit)
+                        }, 300)
+                        return
                     }
+
+                    val msg = mapErrorCode(errorCode)
                     _error.value = msg
                     _state.value = VoiceInputState.ERROR
+                    VoiceSessionCoordinator.onError(msg)
+                    cleanupRecognizer()
                 }
 
                 override fun onResults(results: Bundle?) {
                     cancelSilenceTimer()
+                    if (hasSubmittedCurrentSession) {
+                        cleanupRecognizer()
+                        return
+                    }
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = matches?.firstOrNull()?.trim() ?: currentTranscript
                     if (text.isNotBlank()) {
+                        hasSubmittedCurrentSession = true
                         _transcript.value = text
                         _state.value = VoiceInputState.PROCESSING
+                        VoiceSessionCoordinator.onThinking(text)
                         onAutoSubmit(text)
+                    } else {
+                        _state.value = VoiceInputState.IDLE
+                        VoiceSessionCoordinator.onSessionCancelledOrIdle()
                     }
-                    _state.value = VoiceInputState.IDLE
+                    cleanupRecognizer()
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -117,6 +149,7 @@ class VoiceInputManager(private val context: Context) {
                     if (partial.isNotBlank()) {
                         currentTranscript = partial
                         _transcript.value = partial
+                        VoiceSessionCoordinator.onTranscriptPartial(partial)
                         scheduleSilenceSubmit(onAutoSubmit)
                     }
                 }
@@ -128,9 +161,12 @@ class VoiceInputManager(private val context: Context) {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            // Support en-IN primary for authentic Hinglish, fallback to default or en-US
             val locale = java.util.Locale.getDefault()
-            val langTag = if (locale.country == "IN" || locale.language == "hi" || locale.language == "gu") "en-IN" else locale.toLanguageTag()
+            val langTag = if (locale.country == "IN" || locale.language == "hi" || locale.language == "gu") {
+                "en-IN"
+            } else {
+                locale.toLanguageTag()
+            }
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
@@ -143,9 +179,11 @@ class VoiceInputManager(private val context: Context) {
         cancelSilenceTimer()
         silenceRunnable = Runnable {
             val text = currentTranscript.trim()
-            if (text.isNotBlank() && _state.value == VoiceInputState.LISTENING) {
+            if (!hasSubmittedCurrentSession && text.isNotBlank() && _state.value == VoiceInputState.LISTENING) {
+                hasSubmittedCurrentSession = true
                 _state.value = VoiceInputState.PROCESSING
-                stopListening()
+                VoiceSessionCoordinator.onThinking(text)
+                cleanupRecognizer()
                 onAutoSubmit(text)
             }
         }
@@ -157,15 +195,36 @@ class VoiceInputManager(private val context: Context) {
         silenceRunnable = null
     }
 
-    fun stopListening() {
+    private fun cleanupRecognizer() {
         cancelSilenceTimer()
         try {
             speechRecognizer?.stopListening()
             speechRecognizer?.destroy()
         } catch (_: Exception) {}
         speechRecognizer = null
-        if (_state.value == VoiceInputState.LISTENING) {
+    }
+
+    fun stopListening() {
+        cleanupRecognizer()
+        if (_state.value == VoiceInputState.LISTENING || _state.value == VoiceInputState.ERROR) {
             _state.value = VoiceInputState.IDLE
+            VoiceSessionCoordinator.onSessionCancelledOrIdle()
+        }
+    }
+
+    companion object {
+        fun mapErrorCode(errorCode: Int): String {
+            return when (errorCode) {
+                SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
+                SpeechRecognizer.ERROR_CLIENT -> "Speech client error."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech network error."
+                SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Tap mic to retry."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy."
+                SpeechRecognizer.ERROR_SERVER -> "Speech server error."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Tap mic to retry."
+                else -> "Speech recognition error ($errorCode)."
+            }
         }
     }
 }

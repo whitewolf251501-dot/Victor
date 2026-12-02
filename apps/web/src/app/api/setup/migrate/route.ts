@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import postgres from 'postgres';
+import { createClient } from '@/lib/supabase/server';
+import { authenticateRequest } from '@/lib/victor/gateway-core';
 
 const MIGRATION_FILES = [
   '00000000000000_init.sql',
@@ -13,10 +15,16 @@ const MIGRATION_FILES = [
   '20261101000006_conversation_context_hardening.sql',
   '20261101000007_planning_orchestration_hardening.sql',
   '20261119000001_user_api_settings.sql',
+  '20261201000001_embedding_vectors.sql',
 ];
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const supabase = await createClient();
+    const { user, error: authError } = await authenticateRequest(request, supabase);
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized: Valid session required.' }, { status: 401 });
+    }
     const possibleDirs = [
       path.join(process.cwd(), 'supabase', 'migrations'),
       path.join(process.cwd(), '..', '..', 'supabase', 'migrations'),
@@ -52,6 +60,12 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const supabase = await createClient();
+    const { user, error: authError } = await authenticateRequest(request, supabase);
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized: Valid session required.' }, { status: 401 });
+    }
+
     let body: any = {};
     try {
       body = await request.json();
@@ -131,10 +145,15 @@ export async function POST(request: NextRequest) {
         }
       }
     } else {
-      // Return migration plan/status
-      for (const file of MIGRATION_FILES) {
-        results.push({ file, status: 'success' });
-      }
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'Database connection missing: provide DATABASE_URL or Supabase serviceRoleKey to execute migrations.',
+          migrations: [],
+        },
+        { status: 400 }
+      );
     }
 
     const allSuccessful = results.every((r) => r.status === 'success');

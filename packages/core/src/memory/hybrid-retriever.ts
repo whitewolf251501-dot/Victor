@@ -3,7 +3,6 @@ import type {
   Memory,
   KnowledgeChunk,
   KnowledgeSearchResult,
-  KnowledgeDocument,
   KnowledgeDocumentId,
   KnowledgeChunkId,
   OwnerId,
@@ -42,6 +41,23 @@ export class HybridRetriever {
     return denom === 0 ? 0 : dot / denom;
   }
 
+  public static parseEmbedding(raw: unknown): number[] | undefined {
+    if (Array.isArray(raw) && raw.length > 0 && typeof raw[0] === 'number') {
+      return raw as number[];
+    }
+    if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === 'number') {
+          return parsed;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+
   public static extractKeywords(query: string): string[] {
     return Array.from(
       new Set(
@@ -67,7 +83,8 @@ export class HybridRetriever {
   }
 
   /**
-   * Searches both structured memories and RAG knowledge chunks for the owner.
+   * Searches RAG knowledge chunks for the owner using hybrid keyword + cosine vector similarity.
+   * Selects embedding columns and gracefully falls back if embedding column is not yet migrated.
    */
   public async searchKnowledge(
     ownerId: string,
@@ -79,13 +96,26 @@ export class HybridRetriever {
     const limit = options.limit ?? 10;
     const minScore = options.minScore ?? 0.1;
     const queryTokens = HybridRetriever.extractKeywords(query);
+    const kwWeight = options.weights?.keywordWeight ?? 0.4;
+    const vecWeight = options.weights?.vectorWeight ?? 0.6;
 
-    // Retrieve knowledge chunks for this owner
-    const { data: chunks, error } = await this.supabase
+    // Select embedding alongside chunk metadata
+    let { data: chunks, error } = await this.supabase
       .from('knowledge_chunks')
-      .select('id, document_id, owner_id, chunk_index, content, token_count, created_at')
+      .select('id, document_id, owner_id, chunk_index, content, token_count, embedding, embedding_model, embedding_version, created_at')
       .eq('owner_id', ownerId)
-      .limit(100);
+      .limit(200);
+
+    // Graceful fallback if DB schema has not yet added the embedding column
+    if (error && error.message?.toLowerCase().includes('embedding')) {
+      const fallback = await this.supabase
+        .from('knowledge_chunks')
+        .select('id, document_id, owner_id, chunk_index, content, token_count, created_at')
+        .eq('owner_id', ownerId)
+        .limit(200);
+      chunks = fallback.data as any;
+      error = fallback.error;
+    }
 
     if (error || !chunks || chunks.length === 0) {
       return [];
@@ -93,7 +123,8 @@ export class HybridRetriever {
 
     const scoredResults: KnowledgeSearchResult[] = [];
 
-    for (const row of chunks) {
+    for (const row of chunks as any[]) {
+      const parsedEmbedding = HybridRetriever.parseEmbedding(row.embedding);
       const chunk: KnowledgeChunk = {
         id: row.id as KnowledgeChunkId,
         documentId: row.document_id as KnowledgeDocumentId,
@@ -101,26 +132,40 @@ export class HybridRetriever {
         chunkIndex: row.chunk_index,
         content: row.content,
         tokenCount: row.token_count,
+        embeddingModel: row.embedding_model ?? undefined,
+        embeddingVersion: row.embedding_version ?? undefined,
+        embedding: parsedEmbedding,
         createdAt: row.created_at,
       };
 
       const kwScore = HybridRetriever.calculateKeywordScore(queryTokens, chunk.content);
       let vecScore = 0;
+      const hasVectorMatch = Boolean(
+        options.queryEmbedding &&
+          options.queryEmbedding.length > 0 &&
+          chunk.embedding &&
+          chunk.embedding.length === options.queryEmbedding.length
+      );
 
-      if (options.queryEmbedding && chunk.embedding) {
-        vecScore = HybridRetriever.cosineSimilarity(options.queryEmbedding, chunk.embedding);
+      if (hasVectorMatch) {
+        vecScore = Math.max(0, HybridRetriever.cosineSimilarity(options.queryEmbedding!, chunk.embedding!));
       }
 
-      // Hybrid combination
-      const combinedScore = options.queryEmbedding && chunk.embedding
-        ? kwScore * 0.5 + vecScore * 0.5
+      const combinedScore = hasVectorMatch
+        ? kwScore * kwWeight + vecScore * vecWeight
         : kwScore;
+
+      const matchType: 'keyword' | 'vector' | 'hybrid' = hasVectorMatch
+        ? kwScore > 0
+          ? 'hybrid'
+          : 'vector'
+        : 'keyword';
 
       if (combinedScore >= minScore || queryTokens.length === 0) {
         scoredResults.push({
           chunk,
           score: combinedScore,
-          matchType: options.queryEmbedding && chunk.embedding ? 'hybrid' : 'keyword',
+          matchType,
         });
       }
     }

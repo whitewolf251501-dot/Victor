@@ -56,14 +56,14 @@ export async function middleware(request: NextRequest) {
     user = data.user;
   }
 
-  // Unprotected routes: /login, /api/auth/*, /api/settings/active-provider
-  const isAuthRoute =
+  // Public routes exempt from session check (all other pages including /dashboard and all non-auth /api/* require auth)
+  const isPublicRoute =
     pathname === '/login' ||
-    pathname.startsWith('/api/auth') ||
-    pathname === '/api/settings/active-provider';
+    pathname === '/setup' ||
+    pathname.startsWith('/api/auth');
 
   // If user is not authenticated and trying to access a protected route
-  if (!user && !isAuthRoute) {
+  if (!user && !isPublicRoute) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
         { error: 'Unauthorized: Valid session required.' },

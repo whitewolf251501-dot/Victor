@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { MemoryManager } from '@victor/core';
+import { authenticateRequest } from '@/lib/victor/gateway-core';
 import {
   type MemoryCategory,
   type MemoryImportance,
@@ -22,17 +23,13 @@ export interface PatchMemoryBody {
  * GET /api/victor/memories/:id
  * Fetches a single memory for authenticated owner.
  */
-export async function GET(_request: NextRequest, context: RouteContext) {
+export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to access Victor memories.' },
         { status: 401 }
@@ -67,13 +64,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to update memory.' },
         { status: 401 }
@@ -141,17 +134,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
  * DELETE /api/victor/memories/:id
  * Hard deletes a memory for authenticated owner.
  */
-export async function DELETE(_request: NextRequest, context: RouteContext) {
+export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to delete memory.' },
         { status: 401 }

@@ -1,0 +1,17 @@
+{
+  "name": "@victor/desktop",
+  "version": "1.0.0",
+  "description": "Victor Noctis - Ambient Transparent Screen Pet Companion",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^33.2.1",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

@@ -1,20 +1,30 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { CapabilityRegistry, BUILTIN_CAPABILITIES } from '@victor/core';
+import { authenticateRequest } from '@/lib/victor/gateway-core';
 
 export async function GET(request: NextRequest) {
   const startTime = Date.now();
+  const supabase = await createClient();
+  const { user, error: authError } = await authenticateRequest(request, supabase);
+
+  if (authError || !user) {
+    return NextResponse.json({ error: 'Unauthorized: Valid session required.' }, { status: 401 });
+  }
+
   let dbStatus: 'healthy' | 'degraded' | 'offline' = 'healthy';
   let dbLatency = 0;
   let memoriesCount = 0;
   let devicesCount = 0;
+  let activeProviderName: string | null = null;
+  let activeModelName: string | null = null;
 
   try {
-    const supabase = await createClient();
     const dbStart = Date.now();
     const { count, error } = await supabase
       .from('memories')
-      .select('*', { count: 'exact', head: true });
+      .select('*', { count: 'exact', head: true })
+      .eq('owner_id', user.id);
     dbLatency = Date.now() - dbStart;
 
     if (error) {
@@ -25,11 +35,28 @@ export async function GET(request: NextRequest) {
 
     const { count: devCount } = await supabase
       .from('devices')
-      .select('*', { count: 'exact', head: true });
-    devicesCount = devCount ?? 1;
+      .select('*', { count: 'exact', head: true })
+      .eq('owner_id', user.id);
+    devicesCount = devCount ?? 0;
+
+    const { data: activeKey } = await supabase
+      .from('user_api_settings')
+      .select('provider, model_override')
+      .eq('owner_id', user.id)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (activeKey) {
+      activeProviderName = activeKey.provider;
+      activeModelName = activeKey.model_override;
+    }
   } catch {
     dbStatus = 'offline';
   }
+
+  const hasProvider = Boolean(activeProviderName || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY);
+  const resolvedProvider =
+    activeProviderName || (process.env.GEMINI_API_KEY ? 'Google Gemini' : process.env.GROQ_API_KEY ? 'Groq' : 'Unconfigured');
 
   // Registry count
   const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);
@@ -41,7 +68,7 @@ export async function GET(request: NextRequest) {
     app: {
       name: 'Victor Noctis Control Center',
       version: '1.0.0-release',
-      build: '2026.11-master-sprint',
+      build: '2026.12-production',
       environment: process.env.NODE_ENV || 'production',
       nodeVersion: process.version,
       platform: process.platform,
@@ -56,10 +83,10 @@ export async function GET(request: NextRequest) {
         memoriesIndexed: memoriesCount,
       },
       intelligence: {
-        provider: process.env.GEMINI_API_KEY ? 'Google Gemini' : 'Mock/Offline',
-        model: 'gemini-2.0-flash',
-        status: process.env.GEMINI_API_KEY ? 'active' : 'unconfigured',
-        apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY),
+        provider: resolvedProvider,
+        model: activeModelName || process.env.GEMINI_MODEL_NAME || 'gemini-3.5-flash',
+        status: hasProvider ? 'active' : 'unconfigured',
+        apiKeyConfigured: hasProvider,
       },
       vte: {
         name: 'Victor Trust Engine',
@@ -76,7 +103,7 @@ export async function GET(request: NextRequest) {
       gateway: {
         status: 'online',
         pairedDevices: devicesCount,
-        supportedTransports: ['HTTP', 'WebSockets', 'Android Foreground IPC'],
+        supportedTransports: ['HTTP', 'SSE Stream', 'Android Foreground Service'],
       },
     },
     latencyMs: totalLatency,
@@ -87,8 +114,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  // Export Diagnostics Bundle or trigger health check
   try {
+    const supabase = await createClient();
+    const { user, error: authError } = await authenticateRequest(request, supabase);
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized: Valid session required.' }, { status: 401 });
+    }
+
     const body = await request.json().catch(() => ({}));
     const action = body.action || 'export_diagnostics';
 

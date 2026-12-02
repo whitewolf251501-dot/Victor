@@ -10,6 +10,7 @@ import { CapabilityRegistry } from './capability-registry';
 import { SchemaValidator } from './schema-validator';
 import { ResultNormalizer } from './adapter-interface';
 import { AuthorityEngine } from '../vte/authority-engine';
+import { computePayloadHash } from '../vte/hash-util';
 
 export interface InvokeCapabilityOptions {
   capabilityId: CapabilityId;
@@ -77,30 +78,40 @@ export class CapabilityInvoker {
     }
 
     // 3. System 6 (VTE) Authorization Evaluation
-    const authResult = await this.authorityEngine.evaluateOperation({
-      capabilityId,
-      params: validatedParams,
-      ownerId: context.ownerId,
-      deviceId: context.deviceId,
-      identityContext: context,
-    });
+    // When an explicit approvalToken is supplied for L3 execution, skip creating a second pending approval;
+    // executeEnvelope enforces L4 denial and atomic single-use approval token consumption.
+    let payloadHash = computePayloadHash(validatedParams);
+    let riskClassification = capability.riskClassification ?? 'reversible';
 
-    if (!authResult.authorized && !authResult.requiresApproval) {
-      return ResultNormalizer.normalizeDenial(
+    if (!(capability.authorityLevel === 3 && approvalToken)) {
+      const authResult = await this.authorityEngine.evaluateOperation({
         capabilityId,
-        effectiveVersion,
-        authResult.reason || 'Operation denied by Trust & Execution policy',
-        Date.now() - startTime
-      ) as NormalizedCapabilityResult<T>;
-    }
+        params: validatedParams,
+        ownerId: context.ownerId,
+        deviceId: context.deviceId,
+        identityContext: context,
+      });
 
-    if (authResult.requiresApproval && !approvalToken) {
-      return ResultNormalizer.normalizeApprovalRequired(
-        capabilityId,
-        effectiveVersion,
-        authResult.approvalToken ?? 'pending',
-        Date.now() - startTime
-      ) as NormalizedCapabilityResult<T>;
+      if (!authResult.authorized && !authResult.requiresApproval) {
+        return ResultNormalizer.normalizeDenial(
+          capabilityId,
+          effectiveVersion,
+          authResult.reason || 'Operation denied by Trust & Execution policy',
+          Date.now() - startTime
+        ) as NormalizedCapabilityResult<T>;
+      }
+
+      if (authResult.requiresApproval && !approvalToken) {
+        return ResultNormalizer.normalizeApprovalRequired(
+          capabilityId,
+          effectiveVersion,
+          authResult.approvalToken ?? 'pending',
+          Date.now() - startTime
+        ) as NormalizedCapabilityResult<T>;
+      }
+
+      if (authResult.payloadHash) payloadHash = authResult.payloadHash;
+      if (authResult.riskClassification) riskClassification = authResult.riskClassification;
     }
 
     // 4. Resolve Registered Adapter
@@ -123,9 +134,9 @@ export class CapabilityInvoker {
       capabilityId,
       capabilityVersion: effectiveVersion,
       params: validatedParams,
-      payloadHash: authResult.payloadHash ?? 'none',
+      payloadHash,
       idempotencyKey,
-      riskClassification: authResult.riskClassification ?? capability.riskClassification ?? 'reversible',
+      riskClassification,
       authorityLevel: capability.authorityLevel,
       approvalToken,
       timeoutMs: timeoutMs ?? capability.timeoutMs ?? 30000,
@@ -134,7 +145,13 @@ export class CapabilityInvoker {
 
     // 6. Execute Strictly Through System 6 Authority Engine
     try {
-      const adapterExecutor = () => adapter.execute(validatedParams, { timeoutMs: envelope.timeoutMs });
+      const adapterExecutor = () =>
+        adapter.execute(validatedParams, {
+          timeoutMs: envelope.timeoutMs,
+          ownerId: context.ownerId,
+          supabase: this.authorityEngine.getSupabase(),
+          registry: this.registry,
+        });
 
       const execResult = await this.authorityEngine.executeEnvelope<T>(envelope, adapterExecutor as any);
 

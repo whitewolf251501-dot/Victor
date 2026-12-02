@@ -62,6 +62,10 @@ export class AuthorityEngine {
     return this.agentAuthenticator;
   }
 
+  public getSupabase(): SupabaseClient | undefined {
+    return this.supabase;
+  }
+
   /**
    * Evaluates an operation request against capability policy, actor context, and authority tiers.
    * Derives actor identity strictly from IdentityContext when provided.
@@ -226,12 +230,13 @@ export class AuthorityEngine {
   async confirmApproval(
     approvalToken: string,
     ownerId: string,
-    paramsToVerify?: Record<string, unknown>
+    paramsToVerify?: Record<string, unknown>,
+    fallbackParamsToVerify?: Record<string, unknown>
   ): Promise<boolean> {
     const outcome = await this.approvalManager.confirmApproval(
       approvalToken,
       ownerId as OwnerId,
-      paramsToVerify
+      paramsToVerify ?? fallbackParamsToVerify
     );
 
     if (outcome.success && outcome.binding) {
@@ -456,6 +461,8 @@ export class AuthorityEngine {
         );
       }
 
+      await this.recordExecution(envelope.identityContext.ownerId, successResult, envelope.capabilityId);
+
       await this.logAudit({
         ownerId: envelope.identityContext.ownerId,
         capabilityId: envelope.capabilityId,
@@ -495,6 +502,8 @@ export class AuthorityEngine {
         );
       }
 
+      await this.recordExecution(envelope.identityContext.ownerId, failedResult, envelope.capabilityId);
+
       await this.logAudit({
         ownerId: envelope.identityContext.ownerId,
         capabilityId: envelope.capabilityId,
@@ -529,7 +538,30 @@ export class AuthorityEngine {
     };
   }
 
-  private async logAudit(entry: {
+  public async recordExecution(
+    ownerId: OwnerId,
+    result: ExecutionResult,
+    capabilityId: string
+  ): Promise<void> {
+    if (!this.supabase) return;
+    try {
+      await this.supabase.from('execution_records').insert({
+        execution_id: result.executionId,
+        owner_id: ownerId,
+        capability_id: capabilityId,
+        state: result.state,
+        authorized: result.authorized,
+        error: result.error ?? null,
+        error_code: result.errorCode ?? null,
+        execution_time_ms: result.executionTimeMs,
+        evidence: result.evidence ?? null,
+      });
+    } catch {
+      // Non-blocking persistence failure
+    }
+  }
+
+  public async logAudit(entry: {
     ownerId: OwnerId;
     capabilityId: string;
     authorityLevel: number;

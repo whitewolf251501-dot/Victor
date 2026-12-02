@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: transparent !important;
+      touch-action: none;
+    }
+    canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+      background: transparent !important;
+      pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://appassets.androidplatform.net/assets/three/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'https://appassets.androidplatform.net/assets/three/examples/jsm/loaders/GLTFLoader.js';
+
+    const STATE_CLIPS = {
+      idle: ['Idle_A', 'Idle_Subtle', 'Idle_FoldArms'],
+      breathing: ['Idle_Subtle', 'Idle_A'],
+      sleeping: ['Sleeping', 'Rest_Pose'],
+      waking: ['LayToIdle', 'Greeting'],
+      listening: ['Idle_Listening'],
+      thinking: ['Meditate', 'Confused'],
+      speaking: ['Idle_Talking', 'Sitting_Talking'],
+      talking: ['Idle_Talking', 'Sitting_Talking'],
+      celebrating: ['Victory', 'Victory_Fist_Pump', 'Cheer_One_arm'],
+      success: ['Victory', 'Head_Nod'],
+      greeting: ['Greeting', 'Head_Nod'],
+      confused: ['Confused'],
+      angry: ['Angry'],
+      error: ['Dizzy', 'Tired_Hunched'],
+      offline: ['Sleeping', 'Tired_Hunched'],
+      walking: ['Walk'],
+      nod: ['Head_Nod', 'Yes']
+    };
+
+    let scene = null;
+    let camera = null;
+    let renderer = null;
+    let mixer = null;
+    let clock = null;
+    let activeAction = null;
+    let modelRoot = null;
+    let animFrameId = null;
+    let lastFrameTime = 0;
+    let powerMode = 'idle'; // 'active' | 'idle' | 'sleeping' | 'paused'
+    let currentState = 'idle';
+    let idleCycleIndex = 0;
+    let lastIdleCycleAt = 0;
+    let wakeReturnTimer = null;
+    const actions = {};
+
+    function bridgeCall(method, arg) {
+      try {
+        if (window.VictorBridge && typeof window.VictorBridge[method] === 'function') {
+          window.VictorBridge[method](arg !== undefined ? String(arg) : '');
+        }
+      } catch (_) {}
+    }
+
+    function getTargetFrameIntervalMs() {
+      switch (powerMode) {
+        case 'paused': return Infinity;
+        case 'sleeping': return 1000 / 12;
+        case 'idle': return 1000 / 24;
+        case 'active':
+        default: return 1000 / 45;
+      }
+    }
+
+    function findClipAction(candidates) {
+      for (const name of candidates) {
+        if (actions[name]) return actions[name];
+        const lower = name.toLowerCase();
+        const key = Object.keys(actions).find(k => k.toLowerCase() === lower);
+        if (key) return actions[key];
+      }
+      for (const name of candidates) {
+        const lower = name.toLowerCase();
+        const key = Object.keys(actions).find(k => k.toLowerCase().includes(lower));
+        if (key) return actions[key];
+      }
+      return actions['Idle_A'] || actions[Object.keys(actions)[0]] || null;
+    }
+
+    function crossFadeTo(target, loopOnce = false, onFinished = null) {
+      if (!target || !mixer) return;
+      if (target === activeAction && !loopOnce) return;
+
+      const prev = activeAction;
+      target.reset();
+      if (loopOnce) {
+        target.setLoop(THREE.LoopOnce, 1);
+        target.clampWhenFinished = true;
+      } else {
+        target.setLoop(THREE.LoopRepeat, Infinity);
+        target.clampWhenFinished = false;
+      }
+      target.fadeIn(0.28).play();
+      if (prev && prev !== target) {
+        prev.fadeOut(0.28);
+      }
+      activeAction = target;
+
+      if (wakeReturnTimer) {
+        clearTimeout(wakeReturnTimer);
+        wakeReturnTimer = null;
+      }
+      if (loopOnce && typeof onFinished === 'function') {
+        const durMs = Math.max(600, Math.min(3000, (target.getClip()?.duration || 1.2) * 1000));
+        wakeReturnTimer = setTimeout(onFinished, durMs);
+      }
+    }
+
+    function applyState(stateName) {
+      const normalized = String(stateName || 'idle').toLowerCase().trim();
+      currentState = normalized;
+
+      if (normalized === 'listening' || normalized === 'thinking' || normalized === 'speaking' || normalized === 'talking' || normalized === 'waking' || normalized === 'celebrating') {
+        powerMode = 'active';
+      } else if (normalized === 'sleeping' || normalized === 'offline') {
+        powerMode = 'sleeping';
+      } else if (powerMode !== 'paused') {
+        powerMode = 'idle';
+      }
+
+      if (!mixer || Object.keys(actions).length === 0) return;
+
+      const candidates = STATE_CLIPS[normalized] || [stateName, 'Idle_A'];
+      const target = findClipAction(candidates);
+      if (normalized === 'waking') {
+        crossFadeTo(target, true, () => {
+          if (currentState === 'waking') {
+            applyState('idle');
+          }
+        });
+      } else {
+        crossFadeTo(target, false);
+      }
+    }
+
+    function handleResize() {
+      if (!camera || !renderer) return;
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    function initScene() {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+
+      clock = new THREE.Clock();
+      scene = new THREE.Scene();
+
+      camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 100);
+      camera.position.set(0, 0.35, 3.85);
+
+      renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        powerPreference: 'default'
+      });
+      renderer.setClearColor(0x000000, 0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+      const canvas = renderer.domElement;
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        powerMode = 'paused';
+        bridgeCall('onContextLost', 'WebGL context lost');
+      }, false);
+
+      canvas.addEventListener('webglcontextrestored', () => {
+        powerMode = 'idle';
+        lastFrameTime = 0;
+        bridgeCall('onContextRestored', 'WebGL context restored');
+        startLoop();
+      }, false);
+
+      document.body.innerHTML = '';
+      document.body.appendChild(canvas);
+
+      const ambient = new THREE.AmbientLight(0xd0e8ff, 1.45);
+      scene.add(ambient);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2.3);
+      keyLight.position.set(2.5, 4, 3);
+      scene.add(keyLight);
+
+      const cyanRim = new THREE.PointLight(0x00f0ff, 26, 10);
+      cyanRim.position.set(-2.2, 1.6, 2);
+      scene.add(cyanRim);
+
+      const loader = new GLTFLoader();
+      const modelUrls = [
+        'https://appassets.androidplatform.net/assets/models/retargeted_animations.glb'
+      ];
+
+      function tryLoad(idx) {
+        if (idx >= modelUrls.length) {
+          bridgeCall('onModelError', 'Unable to load bundled wolf GLB asset');
+          return;
+        }
+        loader.load(
+          modelUrls[idx],
+          (gltf) => {
+            modelRoot = gltf.scene;
+            const box = new THREE.Box3().setFromObject(modelRoot);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 2.4 / maxDim;
+
+            modelRoot.scale.set(scale, scale, scale);
+            modelRoot.position.set(-center.x * scale, -box.min.y * scale - 1.2, -center.z * scale);
+            scene.add(modelRoot);
+
+            mixer = new THREE.AnimationMixer(modelRoot);
+            gltf.animations.forEach((clip) => {
+              actions[clip.name] = mixer.clipAction(clip);
+            });
+
+            bridgeCall('onModelReady', String(gltf.animations.length));
+            applyState(currentState);
+          },
+          undefined,
+          (err) => {
+            console.error('GLB load failed:', err);
+            tryLoad(idx + 1);
+          }
+        );
+      }
+
+      window.addEventListener('resize', handleResize);
+      tryLoad(0);
+      startLoop();
+    }
+
+    function renderLoop(now) {
+      animFrameId = requestAnimationFrame(renderLoop);
+      if (powerMode === 'paused') {
+        clock && clock.getDelta();
+        return;
+      }
+
+      const interval = getTargetFrameIntervalMs();
+      if (now - lastFrameTime < interval) return;
+      lastFrameTime = now;
+
+      const delta = clock ? Math.min(clock.getDelta(), 0.1) : 0.016;
+      if (mixer) mixer.update(delta);
+
+      // Subtle autonomous idle variation while awake
+      if ((currentState === 'idle' || currentState === 'breathing') && Object.keys(actions).length > 0) {
+        if (now - lastIdleCycleAt > 14000) {
+          lastIdleCycleAt = now;
+          const idlePool = STATE_CLIPS.idle;
+          idleCycleIndex = (idleCycleIndex + 1) % idlePool.length;
+          const nextIdle = findClipAction([idlePool[idleCycleIndex]]);
+          if (nextIdle) crossFadeTo(nextIdle, false);
+        }
+      }
+
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+      }
+    }
+
+    function startLoop() {
+      if (animFrameId !== null) cancelAnimationFrame(animFrameId);
+      lastFrameTime = 0;
+      animFrameId = requestAnimationFrame(renderLoop);
+    }
+
+    window.setVictorAnimation = (name) => applyState(name);
+    window.setVictorState = (stateName) => applyState(stateName);
+    window.setPowerMode = (mode) => {
+      powerMode = mode;
+      if (mode !== 'paused' && animFrameId === null) {
+        startLoop();
+      }
+    };
+    window.disposeVictorScene = () => {
+      if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+      if (wakeReturnTimer) {
+        clearTimeout(wakeReturnTimer);
+        wakeReturnTimer = null;
+      }
+      if (mixer) mixer.stopAllAction();
+      if (renderer) renderer.dispose();
+    };
+
+    try {
+      initScene();
+    } catch (e) {
+      bridgeCall('onModelError', e?.message || 'WebGL initialization failed');
+    }
+  </script>
+</body>
+</html>

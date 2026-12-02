@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI, type Content } from '@google/generative-ai';
+import { GoogleGenerativeAI, type Content, type Part } from '@google/generative-ai';
 import type { Message } from '@victor/shared';
 import type { ModelProvider } from './provider.interface';
 
@@ -7,7 +7,6 @@ export class GeminiProviderError extends Error {
   public readonly originalError?: unknown;
 
   constructor(message: string, code: string = 'GEMINI_ERROR', originalError?: unknown) {
-    // Ensure any sensitive key pattern is scrubbed from the error message
     const sanitized = GeminiProviderError.sanitizeMessage(message);
     super(sanitized);
     this.name = 'GeminiProviderError';
@@ -16,19 +15,34 @@ export class GeminiProviderError extends Error {
   }
 
   public static sanitizeMessage(raw: string): string {
-    return raw.replace(/AIza[0-9A-Za-z-_]{35}/g, '[REDACTED_API_KEY]');
+    return raw
+      .replace(/AIza[0-9A-Za-z-_]{35}/g, '[REDACTED_API_KEY]')
+      .replace(/AQ\.[0-9A-Za-z._-]{20,}/g, '[REDACTED_API_KEY]');
   }
 }
 
+export interface GeminiProviderOptions {
+  apiKey?: string;
+  modelName?: string;
+}
+
 export class GeminiProvider implements ModelProvider {
-  private readonly modelName: string = 'gemini-1.5-pro';
+  private readonly modelName: string;
+  private readonly configuredKey: string | null;
   private client: GoogleGenerativeAI | null = null;
 
-  constructor(apiKey?: string) {
+  constructor(apiKeyOrOptions?: string | GeminiProviderOptions) {
     this.assertServerEnvironment();
-    const resolvedKey = apiKey ?? this.resolveApiKey();
-    if (resolvedKey) {
-      this.client = new GoogleGenerativeAI(resolvedKey);
+    const opts: GeminiProviderOptions =
+      typeof apiKeyOrOptions === 'string'
+        ? { apiKey: apiKeyOrOptions }
+        : apiKeyOrOptions ?? {};
+
+    this.modelName = opts.modelName?.trim() || 'gemini-3.5-flash';
+    const resolvedKey = opts.apiKey?.trim() || this.resolveApiKey();
+    this.configuredKey = resolvedKey && resolvedKey.length > 0 ? resolvedKey : null;
+    if (this.configuredKey) {
+      this.client = new GoogleGenerativeAI(this.configuredKey);
     }
   }
 
@@ -50,10 +64,10 @@ export class GeminiProvider implements ModelProvider {
 
   private getClient(): GoogleGenerativeAI {
     if (!this.client) {
-      const key = this.resolveApiKey();
+      const key = this.configuredKey ?? this.resolveApiKey();
       if (!key) {
         throw new GeminiProviderError(
-          'GEMINI_API_KEY is not configured in the environment.',
+          'GEMINI_API_KEY is not configured in the environment or user settings.',
           'MISSING_API_KEY'
         );
       }
@@ -69,25 +83,40 @@ export class GeminiProvider implements ModelProvider {
   public async isAvailable(): Promise<boolean> {
     try {
       this.assertServerEnvironment();
-      const key = this.resolveApiKey();
+      const key = this.configuredKey ?? this.resolveApiKey();
       return Boolean(key && key.trim().length > 0);
     } catch {
       return false;
     }
   }
 
-  private formatMessages(messages: Message[]): Content[] {
-    return messages
-      .filter((m) => m.role !== 'system')
-      .map((m) => ({
+  private formatMessages(
+    messages: Message[],
+    imageAttachment?: { mimeType: string; base64Data: string }
+  ): Content[] {
+    const filtered = messages.filter((m) => m.role !== 'system');
+    return filtered.map((m, idx) => {
+      const parts: Part[] = [{ text: m.content }];
+      const isLastUser = idx === filtered.length - 1 && m.role === 'user';
+      if (isLastUser && imageAttachment?.base64Data) {
+        parts.push({
+          inlineData: {
+            mimeType: imageAttachment.mimeType || 'image/jpeg',
+            data: imageAttachment.base64Data,
+          },
+        });
+      }
+      return {
         role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }));
+        parts,
+      };
+    });
   }
 
   public async generateResponse(
     messages: Message[],
-    systemPrompt: string
+    systemPrompt: string,
+    imageAttachment?: { mimeType: string; base64Data: string }
   ): Promise<string> {
     try {
       const client = this.getClient();
@@ -96,7 +125,7 @@ export class GeminiProvider implements ModelProvider {
         systemInstruction: systemPrompt,
       });
 
-      const contents = this.formatMessages(messages);
+      const contents = this.formatMessages(messages, imageAttachment);
       const result = await model.generateContent({ contents });
       const response = await result.response;
       return response.text();

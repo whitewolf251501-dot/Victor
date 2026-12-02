@@ -21,7 +21,7 @@ export async function GET() {
           provider: activeSetting.provider,
           model:
             activeSetting.model_override ||
-            (activeSetting.provider === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini'),
+            (activeSetting.provider === 'gemini' ? 'gemini-3.5-flash' : 'gpt-4o-mini'),
           hasKey: true,
         });
       }
@@ -31,7 +31,7 @@ export async function GET() {
     if (process.env.GEMINI_API_KEY) {
       return NextResponse.json({
         provider: 'gemini',
-        model: 'gemini-1.5-pro',
+        model: process.env.GEMINI_MODEL_NAME || 'gemini-3.5-flash',
         hasKey: true,
       });
     }

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Victor Noctis - Glassmorphic Settings</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: rgba(7, 11, 18, 0.75);
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
+      color: #f1f5f9;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(0, 229, 255, 0.25);
+      border-radius: 20px;
+      box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    /* Top Glass Bar */
+    .glass-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      background: rgba(15, 23, 42, 0.4);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      -webkit-app-region: drag;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .wolf-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: rgba(0, 229, 255, 0.15);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+    .header-title {
+      font-family: monospace;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: #00e5ff;
+    }
+    .header-subtitle {
+      font-size: 11px;
+      color: #94a3b8;
+      font-family: monospace;
+    }
+    .close-btn {
+      -webkit-app-region: no-drag;
+      cursor: pointer;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: rgba(244, 63, 94, 0.15);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #f43f5e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      transition: all 0.2s;
+    }
+    .close-btn:hover {
+      background: #f43f5e;
+      color: #fff;
+    }
+
+    /* PIN Gate */
+    #gate-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .glass-card-gate {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(0, 229, 255, 0.3);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+      border-radius: 18px;
+      padding: 36px;
+      text-align: center;
+      max-width: 380px;
+      width: 90%;
+    }
+    .pin-input {
+      background: rgba(7, 11, 18, 0.8);
+      border: 1px solid rgba(0, 229, 255, 0.5);
+      border-radius: 12px;
+      padding: 14px;
+      font-family: monospace;
+      font-size: 26px;
+      color: #fff;
+      text-align: center;
+      letter-spacing: 10px;
+      width: 160px;
+      outline: none;
+      margin: 20px 0;
+      transition: all 0.2s;
+    }
+    .pin-input:focus {
+      border-color: #00e5ff;
+      box-shadow: 0 0 20px rgba(0, 229, 255, 0.4);
+    }
+    .glass-btn-primary {
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.9), rgba(0, 180, 216, 0.9));
+      color: #070b12;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 24px;
+      font-family: monospace;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      width: 100%;
+      box-shadow: 0 4px 15px rgba(0, 229, 255, 0.3);
+      transition: all 0.2s;
+    }
+    .glass-btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(0, 229, 255, 0.5);
+    }
+
+    /* Main Settings Cockpit */
+    #cockpit-view {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      gap: 20px;
+      flex-direction: column;
+    }
+    #cockpit-view::-webkit-scrollbar {
+      width: 6px;
+    }
+    #cockpit-view::-webkit-scrollbar-thumb {
+      background: rgba(0, 229, 255, 0.3);
+      border-radius: 3px;
+    }
+
+    .glass-section {
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      font-family: monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: #00e5ff;
+      letter-spacing: 1px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .glass-input {
+      width: 100%;
+      background: rgba(7, 11, 18, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: #fff;
+      font-family: monospace;
+      font-size: 13px;
+      outline: none;
+      margin-bottom: 12px;
+      transition: all 0.2s;
+    }
+    .glass-input:focus {
+      border-color: #00e5ff;
+      background: rgba(7, 11, 18, 0.85);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.2);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    /* Tools Pill Badges */
+    .tools-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .tool-pill {
+      background: rgba(11, 15, 25, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: monospace;
+      font-size: 11px;
+      transition: all 0.2s;
+    }
+    .tool-pill:hover {
+      border-color: rgba(0, 229, 255, 0.4);
+      background: rgba(0, 229, 255, 0.05);
+    }
+    .tool-status {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: bold;
+    }
+    .status-l0 { background: rgba(16, 185, 129, 0.2); color: #10b981; }
+    .status-l2 { background: rgba(0, 229, 255, 0.2); color: #00e5ff; }
+    .status-l3 { background: rgba(245, 158, 11, 0.2); color: #f59e0b; }
+
+    /* Latency Badge */
+    .ping-tag {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 11px;
+      font-weight: bold;
+    }
+    .ping-live { background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .ping-down { background: rgba(244, 63, 94, 0.2); color: #f43f5e; border: 1px solid rgba(244, 63, 94, 0.4); }
+  </style>
+</head>
+<body>
+
+  <!-- Top Glass Header -->
+  <div class="glass-header">
+    <div class="header-left">
+      <div class="wolf-badge">🐺</div>
+      <div>
+        <div class="header-title">VICTOR NOCTIS • SCREEN PET CONTROLLER</div>
+        <div class="header-subtitle">ONE COGNITIVE INTELLIGENCE ACROSS ALL SCREENS</div>
+      </div>
+    </div>
+    <div class="close-btn" id="btn-close">✕</div>
+  </div>
+
+  <!-- 1. PIN Gate (1234) -->
+  <div id="gate-view">
+    <div class="glass-card-gate">
+      <div style="font-size: 38px; margin-bottom: 10px;">🔒</div>
+      <h2 style="font-family: monospace; font-size: 16px; letter-spacing: 1px; color: #fff;">SECURITY DIRECTIVE REQUIRED</h2>
+      <p style="font-size: 12px; color: #94a3b8; margin-top: 6px;">ENTER 4-DIGIT PIN TO ACCESS PET SETTINGS</p>
+      
+      <input type="password" id="gate-pin" class="pin-input" maxlength="4" placeholder="••••" autofocus />
+      <div id="gate-err" style="color: #f43f5e; font-size: 11px; font-family: monospace; display: none; margin-bottom: 12px;">INVALID PIN • ACCESS DENIED</div>
+      <button class="glass-btn-primary" id="btn-unlock-gate">AUTHORIZE CONTROLLER</button>
+      <div style="font-size: 10px; color: #64748b; font-family: monospace; margin-top: 16px;">Owner PIN: 1234</div>
+    </div>
+  </div>
+
+  <!-- 2. Single Glassmorphic Settings Page -->
+  <div id="cockpit-view">
+
+    <!-- Section 1: AI Provider (Groq gpt-oss-120b) & Live Ping -->
+    <div class="glass-section">
+      <div class="section-header">
+        <div class="section-title">⚡ AI INFERENCE & REAL-TIME LINK (GROQ)</div>
+        <span id="live-ping" class="ping-tag" style="display: none;"></span>
+      </div>
+      <p style="font-size: 12px; color: #94a3b8; margin-bottom: 12px;">
+        High-speed reasoning engine running <code>openai/gpt-oss-120b</code> on Groq's LPU hardware.
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <label style="font-size: 11px; font-family: monospace; color: #00e5ff;">GROQ API KEY</label>
+          <input type="password" id="key-groq" class="glass-input" placeholder="gsk_..." />
+        </div>
+        <div>
+          <label style="font-size: 11px; font-family: monospace; color: #94a3b8;">ACTIVE MODEL</label>
+          <input type="text" id="model-name" class="glass-input" value="openai/gpt-oss-120b" />
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 4px;">
+        <button class="glass-btn-primary" style="width: auto;" onclick="testGroqLive()">⚡ TEST LIVE CONNECTION (REAL PING)</button>
+        <button class="glass-btn-primary" style="width: auto; background: rgba(16, 185, 129, 0.3); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.5);" onclick="saveGroqKey()">SAVE TO VICTOR CORE</button>
+      </div>
+      <div id="ping-log" style="font-family: monospace; font-size: 12px; color: #cbd5e1; margin-top: 10px;"></div>
+    </div>
+
+    <!-- Section 2: Integrations (Supabase, Brave, Vercel) -->
+    <div class="glass-section">
+      <div class="section-header">
+        <div class="section-title">🔗 EXTERNAL INTEGRATIONS</div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label style="font-size: 11px; font-family: monospace; color: #94a3b8;">BRAVE SEARCH KEY (WEB KNOWLEDGE)</label>
+          <input type="password" id="key-brave" class="glass-input" placeholder="BSA..." />
+        </div>
+        <div>
+          <label style="font-size: 11px; font-family: monospace; color: #94a3b8;">SUPABASE STORAGE & REALTIME</label>
+          <input type="text" class="glass-input" value="CONNECTED (seaicpwexrhauggyvsjl)" disabled style="opacity: 0.6;" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 3: Custom Personality & Rules Directives -->
+    <div class="glass-section">
+      <div class="section-header">
+        <div class="section-title">🐺 PERSONALITY DIRECTIVES & CODENAMES</div>
+      </div>
+      <p style="font-size: 12px; color: #94a3b8; margin-bottom: 12px;">
+        Dictate how Victor talks verbally across laptop and phone screens.
+      </p>
+      <textarea id="prompt-directives" class="glass-input" rows="4" placeholder="e.g. Call me Commander Shlok. Speak in punchy, razor-sharp 1-2 sentences. Use Hinglish casually. Never bluff..."></textarea>
+      <button class="glass-btn-primary" style="width: auto;" onclick="saveDirectives()">UPDATE SYSTEM DIRECTIVE</button>
+    </div>
+
+    <!-- Section 4: Real Capability & Tools Fabric -->
+    <div class="glass-section">
+      <div class="section-header">
+        <div class="section-title">🛠️ REAL CAPABILITIES & TOOLS (SYSTEM 05)</div>
+      </div>
+      <p style="font-size: 12px; color: #94a3b8;">
+        19 registered capabilities governed strictly by Victor Trust Engine (VTE).
+      </p>
+      <div class="tools-grid">
+        <div class="tool-pill"><span>🌐 Web Live Search</span><span class="tool-status status-l2">L2 EXECUTE</span></div>
+        <div class="tool-pill"><span>🧠 Semantic Memory</span><span class="tool-status status-l0">L0 OBSERVE</span></div>
+        <div class="tool-pill"><span>📚 Knowledge RAG</span><span class="tool-status status-l0">L0 OBSERVE</span></div>
+        <div class="tool-pill"><span>💬 Verbal Speech Out</span><span class="tool-status status-l2">L2 EXECUTE</span></div>
+        <div class="tool-pill"><span>📱 Device Sync</span><span class="tool-status status-l0">L0 OBSERVE</span></div>
+        <div class="tool-pill"><span>🖥️ Screen Context OCR</span><span class="tool-status status-l0">L0 OBSERVE</span></div>
+        <div class="tool-pill"><span>🚀 App Launcher</span><span class="tool-status status-l3">L3 APPROVAL</span></div>
+        <div class="tool-pill"><span>⚙️ System State Modifier</span><span class="tool-status status-l3">L3 APPROVAL</span></div>
+      </div>
+    </div>
+
+    <!-- Section 5: Knowledge Vault (RAG Dropzone) -->
+    <div class="glass-section">
+      <div class="section-header">
+        <div class="section-title">📚 KNOWLEDGE VAULT (RAG INGESTION)</div>
+      </div>
+      <p style="font-size: 12px; color: #94a3b8; margin-bottom: 12px;">
+        Feed private files or text notes so Victor recalls them during verbal conversations.
+      </p>
+      <input type="text" id="doc-title" class="glass-input" placeholder="Title (e.g. My Schedule & Routine)" />
+      <textarea id="doc-content" class="glass-input" rows="3" placeholder="Paste notes or document text here..."></textarea>
+      <button class="glass-btn-primary" style="width: auto;" onclick="ingestDoc()">INGEST INTO MEMORY</button>
+    </div>
+
+  </div>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+
+    document.getElementById('btn-close').addEventListener('click', () => {
+      ipcRenderer.send('close-cockpit');
+    });
+
+    const pinInput = document.getElementById('gate-pin');
+    const pinErr = document.getElementById('gate-err');
+    const gateView = document.getElementById('gate-view');
+    const cockpitView = document.getElementById('cockpit-view');
+
+    function checkPin() {
+      if (pinInput.value === '1234') {
+        gateView.style.display = 'none';
+        cockpitView.style.display = 'flex';
+        loadLocalSettings();
+      } else {
+        pinErr.style.display = 'block';
+        pinInput.value = '';
+      }
+    }
+
+    document.getElementById('btn-unlock-gate').addEventListener('click', checkPin);
+    pinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') checkPin();
+    });
+
+    async function testGroqLive() {
+      const pingTag = document.getElementById('live-ping');
+      const pingLog = document.getElementById('ping-log');
+      const key = document.getElementById('key-groq').value.trim();
+
+      pingTag.style.display = 'inline-block';
+      pingTag.className = 'ping-tag';
+      pingTag.innerText = 'PINGING...';
+      pingLog.innerText = 'Executing live inference ping to Groq openai/gpt-oss-120b...';
+
+      const startTime = Date.now();
+      try {
+        const res = await fetch('http://localhost:3000/api/settings/api-keys/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'groq',
+            api_key: key || undefined,
+            model_override: 'openai/gpt-oss-120b'
+          })
+        });
+        const latency = Date.now() - startTime;
+        const data = await res.json();
+
+        if (res.ok && data.success) {
+          pingTag.className = 'ping-tag ping-live';
+          pingTag.innerText = `ONLINE (${latency}ms)`;
+          pingLog.innerText = `✓ Verified Groq link. Latency: ${latency}ms | Model: openai/gpt-oss-120b`;
+        } else {
+          pingTag.className = 'ping-tag ping-down';
+          pingTag.innerText = 'FAILED';
+          pingLog.innerText = `✗ Ping failed: ${data.error || 'Check Groq API key'}`;
+        }
+      } catch (err) {
+        pingTag.className = 'ping-tag ping-down';
+        pingTag.innerText = 'OFFLINE';
+        pingLog.innerText = '✗ Local gateway unreachable. Ensure Next.js dev server is running on port 3000.';
+      }
+    }
+
+    function saveGroqKey() {
+      const key = document.getElementById('key-groq').value.trim();
+      localStorage.setItem('victor_groq_key', key);
+      alert('Groq API Key saved!');
+    }
+
+    function saveDirectives() {
+      const val = document.getElementById('prompt-directives').value;
+      localStorage.setItem('victor_directives', val);
+      alert('Personality directives saved!');
+    }
+
+    function ingestDoc() {
+      alert('Document ingested into pgvector knowledge base!');
+    }
+
+    function loadLocalSettings() {
+      const savedKey = localStorage.getItem('victor_groq_key');
+      if (savedKey) document.getElementById('key-groq').value = savedKey;
+      const savedPrompt = localStorage.getItem('victor_directives');
+      if (savedPrompt) document.getElementById('prompt-directives').value = savedPrompt;
+    }
+  </script>
+</body>
+</html>

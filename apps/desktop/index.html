@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Victor Noctis - Screen Pet</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+    }
+    #pet-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      -webkit-app-region: drag; /* Draggable anywhere across your screen */
+    }
+    #three-canvas {
+      width: 100%;
+      height: 320px;
+      outline: none;
+      pointer-events: auto;
+      cursor: grab;
+    }
+    #three-canvas:active {
+      cursor: grabbing;
+    }
+    /* Verbal Floating Speech Bubble */
+    .speech-bubble {
+      position: absolute;
+      top: 15px;
+      max-width: 90%;
+      background: rgba(11, 15, 25, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6), 0 0 15px rgba(0, 229, 255, 0.2);
+      border-radius: 14px;
+      padding: 10px 14px;
+      color: #f8fafc;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(8px) scale(0.95);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 100;
+    }
+    .speech-bubble.active {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .speech-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 8px 8px 0;
+      border-style: solid;
+      border-color: rgba(11, 15, 25, 0.92) transparent;
+      display: block;
+      width: 0;
+    }
+    /* Voice Waveform Indicator */
+    .hud-wave {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 14px;
+      margin-top: 4px;
+    }
+    .hud-bar {
+      width: 3px;
+      height: 100%;
+      background: #00e5ff;
+      border-radius: 2px;
+      animation: waveAnim 0.8s ease-in-out infinite alternate;
+    }
+    .hud-bar:nth-child(2) { animation-delay: 0.15s; }
+    .hud-bar:nth-child(3) { animation-delay: 0.3s; }
+    .hud-bar:nth-child(4) { animation-delay: 0.45s; }
+    .hud-bar:nth-child(5) { animation-delay: 0.6s; }
+
+    @keyframes waveAnim {
+      0% { height: 4px; }
+      100% { height: 14px; }
+    }
+
+    /* Floating Status Indicator */
+    .status-tag {
+      position: absolute;
+      bottom: 12px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(0, 229, 255, 0.3);
+      color: #00e5ff;
+      font-family: monospace;
+      font-size: 10px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="pet-container">
+    <div id="bubble" class="speech-bubble">
+      <span id="bubble-text">Victor Noctis active. Standing by.</span>
+      <div id="wave-container" class="hud-wave" style="display: none;">
+        <div class="hud-bar"></div>
+        <div class="hud-bar"></div>
+        <div class="hud-bar"></div>
+        <div class="hud-bar"></div>
+        <div class="hud-bar"></div>
+      </div>
+    </div>
+
+    <canvas id="three-canvas"></canvas>
+    <div id="status" class="status-tag">VICTOR • STANDBY</div>
+  </div>
+
+  <!-- Three.js + GLTFLoader CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+
+    // 1. Scene, Camera & Renderer
+    const canvas = document.getElementById('three-canvas');
+    const bubble = document.getElementById('bubble');
+    const bubbleText = document.getElementById('bubble-text');
+    const wave = document.getElementById('wave-container');
+    const statusTag = document.getElementById('status');
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+    camera.position.set(0, 0.8, 3.2);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setClearColor(0x000000, 0);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0x00e5ff, 2.5);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+
+    const blueLight = new THREE.PointLight(0x00e5ff, 3, 10);
+    blueLight.position.set(0, 1, 2);
+    scene.add(blueLight);
+
+    // 2. Load 178 Animations GLB
+    let mixer;
+    let animations = [];
+    let currentAction = null;
+    let wolfModel = null;
+
+    const loader = new THREE.GLTFLoader();
+    loader.load('./retargeted_animations.glb', (gltf) => {
+      wolfModel = gltf.scene;
+      wolfModel.position.set(0, -0.65, 0);
+      wolfModel.scale.set(0.9, 0.9, 0.9);
+      scene.add(wolfModel);
+
+      mixer = new THREE.AnimationMixer(wolfModel);
+      animations = gltf.animations;
+
+      if (animations.length > 0) {
+        // Play primary Idle animation
+        const idleAnim = animations.find(a => a.name.toLowerCase().includes('idle')) || animations[0];
+        currentAction = mixer.clipAction(idleAnim);
+        currentAction.play();
+      }
+      showBubble("I'm live on your screen, boss.", 4000);
+    });
+
+    function playAnimationByName(keyword) {
+      if (!mixer || animations.length === 0) return;
+      const match = animations.find(a => a.name.toLowerCase().includes(keyword.toLowerCase()));
+      if (match) {
+        const newAction = mixer.clipAction(match);
+        if (currentAction !== newAction) {
+          if (currentAction) currentAction.fadeOut(0.3);
+          newAction.reset().fadeIn(0.3).play();
+          currentAction = newAction;
+        }
+      }
+    }
+
+    // Speech Bubble Helper
+    let bubbleTimer = null;
+    function showBubble(text, durationMs = 5000) {
+      bubbleText.innerText = text;
+      bubble.classList.add('active');
+      clearTimeout(bubbleTimer);
+      if (durationMs > 0) {
+        bubbleTimer = setTimeout(() => {
+          bubble.classList.remove('active');
+        }, durationMs);
+      }
+    }
+
+    // 3. Speech Recognition (Web Speech API)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isListening = false;
+
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+
+      recognition.onstart = () => {
+        isListening = true;
+        statusTag.innerText = "VICTOR • LISTENING";
+        statusTag.style.color = "#00e5ff";
+        wave.style.display = "flex";
+        showBubble("Listening...", 0);
+        playAnimationByName("listen");
+      };
+
+      recognition.onresult = async (event) => {
+        const transcript = event.results[0][0].transcript;
+        statusTag.innerText = "VICTOR • THINKING";
+        statusTag.style.color = "#a855f7";
+        wave.style.display = "none";
+        showBubble(`"${transcript}"`, 3000);
+        playAnimationByName("think");
+
+        // Send to Victor Core backend
+        try {
+          const res = await fetch('http://localhost:3000/api/victor/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: transcript })
+          });
+          const data = await res.json();
+          const reply = data.reply || "Directive processed.";
+          speakResponse(reply);
+        } catch (e) {
+          speakResponse("Neural link unreachable. Ensure local dev gateway is online.");
+        }
+      };
+
+      recognition.onerror = () => {
+        isListening = false;
+        wave.style.display = "none";
+        statusTag.innerText = "VICTOR • STANDBY";
+        statusTag.style.color = "#00e5ff";
+        playAnimationByName("idle");
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        wave.style.display = "none";
+      };
+    }
+
+    // 4. Voice Output (TTS)
+    function speakResponse(text) {
+      statusTag.innerText = "VICTOR • SPEAKING";
+      statusTag.style.color = "#10b981";
+      showBubble(text, 6000);
+      playAnimationByName("speak");
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 0.95;
+        utterance.pitch = 0.85; // Deep, calm Victor tone
+        utterance.onend = () => {
+          statusTag.innerText = "VICTOR • STANDBY";
+          statusTag.style.color = "#00e5ff";
+          playAnimationByName("idle");
+        };
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+
+    // 5. Click & Double-Click Interactions
+    let clickTimeout = null;
+    canvas.addEventListener('click', () => {
+      if (clickTimeout) {
+        // Double click detected -> Open Cockpit!
+        clearTimeout(clickTimeout);
+        clickTimeout = null;
+        ipcRenderer.send('open-cockpit');
+      } else {
+        // Single click -> Toggle Voice Listening
+        clickTimeout = setTimeout(() => {
+          clickTimeout = null;
+          if (recognition) {
+            try {
+              recognition.start();
+            } catch (err) {
+              // already running
+            }
+          }
+        }, 280);
+      }
+    });
+
+    // 6. Animation Render Loop
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      if (mixer) mixer.update(delta);
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

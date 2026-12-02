@@ -1,18 +1,16 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { KnowledgeIngestor, HybridRetriever } from '@victor/core';
+import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user } = await authenticateRequest(request, supabase);
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to access Victor knowledge base.' },
         { status: 401 }
@@ -22,19 +20,27 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get('query') || searchParams.get('q');
 
-    // If query provided, execute RAG retrieval test
     if (query && query.trim().length > 0) {
+      const embedder = await createUserEmbeddingService(supabase, user.id);
+      const queryEmb = embedder.isConfigured()
+        ? (await embedder.embedText(query.trim()).catch(() => null))?.vector
+        : undefined;
+
       const retriever = new HybridRetriever(supabase as any);
-      const results = await retriever.searchKnowledge(user.id, query.trim(), { limit: 5 });
+      const results = await retriever.searchKnowledge(user.id, query.trim(), {
+        limit: 5,
+        queryEmbedding: queryEmb,
+      });
+
       return NextResponse.json({
         query: query.trim(),
         results,
         count: results.length,
+        semanticEnabled: Boolean(queryEmb),
         retrievedAt: new Date().toISOString(),
       });
     }
 
-    // Otherwise, list documents
     const { data: documents, error: docError } = await supabase
       .from('knowledge_documents')
       .select('id, title, source_uri, mime_type, content_hash, chunk_count, created_at, updated_at')
@@ -50,8 +56,8 @@ export async function GET(request: NextRequest) {
       count: documents?.length || 0,
       status: 'healthy',
       indexInfo: {
-        vectorStore: 'Supabase Postgres pgvector',
-        embeddingModel: 'text-embedding-004',
+        vectorStore: 'Supabase Postgres Hybrid Vector + Keyword',
+        embeddingModel: 'gemini-embedding-001',
         dimensions: 768,
       },
     });
@@ -63,12 +69,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user } = await authenticateRequest(request, supabase);
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Unauthorized: Session required to ingest knowledge.' },
         { status: 401 }
@@ -86,6 +89,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Document content is required.' }, { status: 400 });
     }
 
+    const embedder = await createUserEmbeddingService(supabase, user.id);
     const ingestor = new KnowledgeIngestor(supabase as any);
     const doc = await ingestor.ingestDocument({
       ownerId: user.id,
@@ -93,13 +97,18 @@ export async function POST(request: NextRequest) {
       content: content.trim(),
       sourceUri: sourceUri?.trim(),
       mimeType: mimeType || 'text/plain',
+      embedder: embedder.isConfigured() ? embedder : undefined,
     });
 
-    return NextResponse.json({
-      document: doc,
-      status: 'ingested',
-      message: `Document '${doc.title}' ingested into ${doc.chunkCount} indexed vector chunks.`,
-    }, { status: 201 });
+    return NextResponse.json(
+      {
+        document: doc,
+        status: 'ingested',
+        semanticIndexed: embedder.isConfigured(),
+        message: `Document '${doc.title}' ingested into ${doc.chunkCount} indexed chunks.`,
+      },
+      { status: 201 }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to ingest document' }, { status: 500 });
   }
@@ -108,12 +117,9 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user } = await authenticateRequest(request, supabase);
 
-    if (authError || !user) {
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

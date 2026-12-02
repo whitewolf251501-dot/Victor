@@ -3,6 +3,9 @@ package com.velmora.vic.chat
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.velmora.vic.companion.CompanionState
+import com.velmora.vic.companion.CompanionStateController
+import com.velmora.vic.execution.DeviceActionExecutor
 import com.velmora.vic.voice.VoiceOutputManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,17 +20,22 @@ data class ChatUiState(
     val messages: List<MessageRecord> = emptyList(),
     val isThinking: Boolean = false,
     val error: String? = null,
-    val activeApprovalToken: String? = null
+    val activeApprovalToken: String? = null,
+    val pendingAction: PendingActionPayload? = null,
+    val lastExecutionSummary: String? = null
 )
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ChatRepository(application)
+    private val deviceExecutor = DeviceActionExecutor(application)
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     init {
-        initializeConversation()
+        if (com.velmora.vic.assistant.AssistantInvocationRouter.isAuthenticatedFast(application)) {
+            initializeConversation()
+        }
     }
 
     fun initializeConversation() {
@@ -97,30 +105,98 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             result.fold(
                 onSuccess = { payload ->
                     val resolvedConvId = payload.conversationId
+                    val token = payload.pendingAction?.token ?: payload.approvalToken
                     _uiState.update {
                         it.copy(
                             currentConversationId = resolvedConvId,
                             isThinking = false,
-                            activeApprovalToken = payload.approvalToken,
+                            activeApprovalToken = token,
+                            pendingAction = payload.pendingAction,
                             error = null
                         )
                     }
-                    // Refresh canonical message list from Supabase
                     loadMessages(resolvedConvId)
 
-                    // Vocalize response if TTS enabled
                     if (VoiceOutputManager.isTtsEnabled(getApplication())) {
                         VoiceOutputManager.speak(payload.response)
                     }
 
-                    // Execute supported device actions (app launch, etc.)
+                    handleActionPayload(payload.action)
+                },
+                onFailure = { err ->
+                    val offlineResult = com.velmora.vic.reliability.OfflineDirectiveFallback.tryExecuteOffline(
+                        getApplication(),
+                        trimmed
+                    )
+                    if (offlineResult != null) {
+                        val offlineSummary = "[OFFLINE LOCAL] ${offlineResult.summary}"
+                        if (VoiceOutputManager.isTtsEnabled(getApplication())) {
+                            VoiceOutputManager.speak(offlineResult.summary)
+                        }
+                        if (offlineResult.verified && offlineResult.status == "succeeded") {
+                            CompanionStateController.transition(
+                                CompanionState.CELEBRATING,
+                                verifiedExecutionId = offlineResult.executionId
+                            )
+                        }
+                        _uiState.update {
+                            it.copy(
+                                isThinking = false,
+                                lastExecutionSummary = offlineSummary,
+                                error = null
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isThinking = false,
+                                error = err.message ?: "Failed to transmit directive to Victor."
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    fun approvePendingAction() {
+        val token = _uiState.value.activeApprovalToken ?: return
+        submitApprovalDecision(token, "approve")
+    }
+
+    fun denyPendingAction() {
+        val token = _uiState.value.activeApprovalToken ?: return
+        submitApprovalDecision(token, "deny")
+    }
+
+    private fun submitApprovalDecision(token: String, decision: String) {
+        val convId = _uiState.value.currentConversationId
+        _uiState.update { it.copy(isThinking = true, error = null) }
+
+        viewModelScope.launch {
+            val result = repository.sendApprovalDecision(token, decision, convId)
+            result.fold(
+                onSuccess = { payload ->
+                    _uiState.update {
+                        it.copy(
+                            currentConversationId = payload.conversationId,
+                            isThinking = false,
+                            activeApprovalToken = null,
+                            pendingAction = null,
+                            error = null
+                        )
+                    }
+                    loadMessages(payload.conversationId)
+                    if (VoiceOutputManager.isTtsEnabled(getApplication())) {
+                        VoiceOutputManager.speak(payload.response)
+                    }
                     handleActionPayload(payload.action)
                 },
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(
                             isThinking = false,
-                            error = err.message ?: "Failed to transmit directive to Victor."
+                            error = err.message ?: "Approval submission failed."
                         )
                     }
                 }
@@ -134,7 +210,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 currentConversationId = null,
                 messages = emptyList(),
                 error = null,
-                activeApprovalToken = null
+                activeApprovalToken = null,
+                pendingAction = null,
+                lastExecutionSummary = null
             )
         }
     }
@@ -143,33 +221,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(error = null) }
     }
 
+    fun clearExecutionSummary() {
+        _uiState.update { it.copy(lastExecutionSummary = null) }
+    }
+
     private fun handleActionPayload(action: ActionPayload?) {
-        if (action?.type == "app_launch" && !action.target.isNullOrBlank()) {
-            val target = action.target.lowercase().trim()
-            val context = getApplication<Application>()
-            try {
-                val intent = when (target) {
-                    "settings" -> android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
-                    "camera" -> android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-                    "browser", "chrome" -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://google.com"))
-                    "whatsapp" -> context.packageManager.getLaunchIntentForPackage("com.whatsapp")
-                    "youtube" -> context.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-                    "spotify" -> context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-                    else -> {
-                        val pm = context.packageManager
-                        val installed = pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
-                        val match = installed.find { app ->
-                            val label = pm.getApplicationLabel(app).toString().lowercase()
-                            label.contains(target) || app.packageName.lowercase().contains(target)
-                        }
-                        if (match != null) pm.getLaunchIntentForPackage(match.packageName) else null
-                    }
-                }
-                if (intent != null) {
-                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                }
-            } catch (_: Exception) {}
+        if (action == null) return
+        viewModelScope.launch {
+            val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                deviceExecutor.execute(action)
+            }
+            _uiState.update {
+                it.copy(
+                    lastExecutionSummary = outcome.summary,
+                    error = if (outcome.status != "succeeded" && outcome.error != null) outcome.summary else it.error
+                )
+            }
+            if (outcome.verified && outcome.status == "succeeded") {
+                CompanionStateController.transition(
+                    CompanionState.CELEBRATING,
+                    verifiedExecutionId = outcome.executionId
+                )
+            }
+            repository.reportExecutionReceipt(
+                executionId = outcome.executionId,
+                capabilityId = outcome.capabilityId,
+                status = outcome.status,
+                verified = outcome.verified,
+                verificationMethod = outcome.verificationMethod,
+                summary = outcome.summary,
+                output = outcome.output,
+                error = outcome.error,
+                durationMs = outcome.durationMs
+            )
         }
     }
 }

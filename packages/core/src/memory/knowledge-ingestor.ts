@@ -7,6 +7,7 @@ import type {
   KnowledgeChunkId,
   OwnerId,
 } from '@victor/shared';
+import type { EmbeddingProvider } from './embedding-service';
 
 export interface IngestDocumentParams {
   ownerId: string;
@@ -16,6 +17,7 @@ export interface IngestDocumentParams {
   mimeType?: string;
   chunkSize?: number;
   overlap?: number;
+  embedder?: EmbeddingProvider;
 }
 
 export interface ChunkingOptions {
@@ -146,19 +148,38 @@ export class KnowledgeIngestor {
       throw new KnowledgeIngestorError(`Failed to insert knowledge document: ${docError?.message}`, 'DB_INSERT_FAILED');
     }
 
-    // 4. Insert Chunks
-    const chunkRecords = textChunks.map((chunkText, idx) => ({
-      document_id: insertedDoc.id,
-      owner_id: ownerId,
-      chunk_index: idx,
-      content: chunkText,
-      token_count: Math.ceil(chunkText.length / 4), // Approximation
-    }));
+    // 4. Generate optional vector embeddings & insert chunks
+    const chunkRecords = await Promise.all(
+      textChunks.map(async (chunkText, idx) => {
+        const emb = params.embedder ? await params.embedder.embedText(chunkText).catch(() => null) : null;
+        return {
+          document_id: insertedDoc.id,
+          owner_id: ownerId,
+          chunk_index: idx,
+          content: chunkText,
+          token_count: Math.ceil(chunkText.length / 4),
+          ...(emb
+            ? {
+                embedding: emb.vector,
+                embedding_model: emb.model,
+                embedding_version: emb.version,
+              }
+            : {}),
+        };
+      })
+    );
 
     if (chunkRecords.length > 0) {
-      const { error: chunkError } = await this.supabase
+      let { error: chunkError } = await this.supabase
         .from('knowledge_chunks')
         .insert(chunkRecords);
+
+      // Graceful fallback if DB schema has not yet added the embedding column
+      if (chunkError && chunkError.message?.toLowerCase().includes('embedding')) {
+        const strippedRecords = chunkRecords.map(({ embedding: _e, ...rest }: any) => rest);
+        const retry = await this.supabase.from('knowledge_chunks').insert(strippedRecords);
+        chunkError = retry.error;
+      }
 
       if (chunkError) {
         // Rollback document record on chunk insertion failure

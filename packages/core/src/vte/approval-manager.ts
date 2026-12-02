@@ -187,21 +187,27 @@ export class ApprovalManager {
         binding.confirmedAt = nowIso;
       }
       binding.consumedAt = nowIso;
+
+      if (this.supabase) {
+        try {
+          await this.supabase
+            .from('pending_approvals')
+            .update({ confirmed_at: binding.confirmedAt, consumed_at: nowIso })
+            .eq('token', token)
+            .eq('owner_id', ownerId);
+        } catch (err) {
+          console.error('[ApprovalManager] Error updating Supabase consumption:', err);
+        }
+      }
+
       return { success: true, binding };
     }
 
-    // If not in-memory, fall back to confirmApproval logic
-    const confirmRes = await this.confirmApproval(token, ownerId, paramsToVerify);
-    if (!confirmRes.success || !confirmRes.binding) {
-      return confirmRes;
+    if (this.supabase) {
+      return this.consumeInSupabase(token, ownerId, paramsToVerify);
     }
 
-    if (confirmRes.binding.consumedAt) {
-      return { success: false, reason: 'Approval token has already been consumed.' };
-    }
-
-    confirmRes.binding.consumedAt = new Date().toISOString();
-    return { success: true, binding: confirmRes.binding };
+    return { success: false, reason: 'Approval token not found.' };
   }
 
   /**
@@ -305,6 +311,71 @@ export class ApprovalManager {
         authorityLevel: 3,
         expiresAt: data.expires_at,
         confirmedAt,
+        createdAt: data.created_at,
+      },
+    };
+  }
+
+  private async consumeInSupabase(
+    token: string,
+    ownerId: OwnerId,
+    paramsToVerify?: Record<string, unknown>
+  ): Promise<ConfirmApprovalResult> {
+    if (!this.supabase) return { success: false, reason: 'No Supabase client' };
+
+    const { data, error } = await this.supabase
+      .from('pending_approvals')
+      .select('*')
+      .eq('token', token)
+      .eq('owner_id', ownerId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return { success: false, reason: 'Approval not found in database.' };
+    }
+    if (data.denied_at) {
+      return { success: false, reason: 'Approval was already denied.' };
+    }
+    if (data.consumed_at) {
+      return { success: false, reason: 'Approval token has already been consumed.' };
+    }
+    if (new Date(data.expires_at).getTime() <= Date.now()) {
+      return { success: false, reason: 'Approval token has expired.' };
+    }
+
+    if (paramsToVerify && data.params) {
+      const incomingHash = computePayloadHash(paramsToVerify);
+      const storedHash = computePayloadHash(data.params);
+      if (incomingHash !== storedHash) {
+        return {
+          success: false,
+          reason: 'Security violation: Parameters mismatch (tamper detected).',
+        };
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const confirmedAt = data.confirmed_at ?? nowIso;
+
+    await this.supabase
+      .from('pending_approvals')
+      .update({ confirmed_at: confirmedAt, consumed_at: nowIso })
+      .eq('token', token)
+      .eq('owner_id', ownerId);
+
+    return {
+      success: true,
+      binding: {
+        token: data.token,
+        ownerId: data.owner_id as OwnerId,
+        capabilityId: data.capability_id as CapabilityId,
+        payloadHash: computePayloadHash(data.params ?? {}),
+        params: data.params ?? {},
+        riskClassification: 'consequential',
+        authorityLevel: 3,
+        expiresAt: data.expires_at,
+        confirmedAt,
+        consumedAt: nowIso,
         createdAt: data.created_at,
       },
     };

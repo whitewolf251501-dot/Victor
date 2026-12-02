@@ -62,6 +62,7 @@ fun ChatScreen(
     ) { isGranted ->
         if (isGranted) {
             voiceInputManager.startListening(
+                source = "chat_voice",
                 onPermissionNeeded = {},
                 onAutoSubmit = { transcript ->
                     inputText = ""
@@ -121,7 +122,7 @@ fun ChatScreen(
                 color = VictorBackground,
                 border = androidx.compose.foundation.BorderStroke(1.dp, VictorBorder)
             ) {
-                var enable3d by remember { mutableStateOf(false) }
+                var enable3d by remember { mutableStateOf(true) }
                 WolfCompanion3DView(
                     isThinking = uiState.isThinking,
                     isListening = voiceState == VoiceInputState.LISTENING,
@@ -158,6 +159,86 @@ fun ChatScreen(
                             fontSize = 11.sp,
                             color = VictorRose
                         )
+                    }
+                }
+            }
+
+            // Pending L3 Approval Banner (Explicit User Authorization Gate)
+            AnimatedVisibility(visible = uiState.activeApprovalToken != null) {
+                val amberAccent = Color(0xFFF59E0B)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = amberAccent.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, amberAccent.copy(alpha = 0.6f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "AUTHORIZATION REQUIRED: ${uiState.pendingAction?.actionName ?: "Consequential Action"}",
+                            color = amberAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        val targetLabel = uiState.pendingAction?.params?.entries?.joinToString(", ") { "${it.key}=${it.value}" }
+                        if (!targetLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = targetLabel,
+                                color = VictorTextPrimary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { viewModel.approvePendingAction() },
+                                enabled = !uiState.isThinking,
+                                colors = ButtonDefaults.buttonColors(containerColor = VictorEmerald, contentColor = Color.Black),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text("APPROVE", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.denyPendingAction() },
+                                enabled = !uiState.isThinking,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, VictorRose),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text("DENY", color = VictorRose, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Verified Device Execution Outcome Banner
+            AnimatedVisibility(visible = uiState.lastExecutionSummary != null && uiState.error == null) {
+                uiState.lastExecutionSummary?.let { summary ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        color = VictorEmerald.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, VictorEmerald.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = summary,
+                                color = VictorEmerald,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { viewModel.clearExecutionSummary() }) {
+                                Text("OK", color = VictorEmerald, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -258,6 +339,7 @@ fun ChatScreen(
                             } else {
                                 VoiceOutputManager.stop()
                                 voiceInputManager.startListening(
+                                    source = "chat_voice",
                                     onPermissionNeeded = {
                                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     },

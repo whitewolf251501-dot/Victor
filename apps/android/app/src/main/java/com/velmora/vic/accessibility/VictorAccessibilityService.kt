@@ -17,6 +17,7 @@ class VictorAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        VictorContextStore.init(this)
         instance = this
     }
 
@@ -35,6 +36,13 @@ class VictorAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val rootNode = rootInActiveWindow ?: return
                 val packageName = event.packageName?.toString() ?: rootNode.packageName?.toString()
+                // Ignore Victor's own overlay updates so we don't overwrite the underlying app context
+                if (packageName == applicationContext.packageName) return
+
+                if (!VictorContextStore.shouldCapturePackage(packageName)) {
+                    return
+                }
+
                 val textBuilder = StringBuilder()
                 extractNodeText(rootNode, textBuilder, maxDepth = 6)
                 val fullText = textBuilder.toString().trim()
@@ -43,9 +51,11 @@ class VictorAccessibilityService : AccessibilityService() {
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                val pkg = event.packageName?.toString()
+                if (event.isPassword || !VictorContextStore.shouldCapturePackage(pkg)) return
                 val text = event.text?.joinToString(" ") ?: ""
                 if (text.isNotBlank()) {
-                    VictorContextStore.recordAction("Clicked: $text")
+                    VictorContextStore.recordAction("Observed tap in ${pkg ?: "app"}")
                 }
             }
         }
@@ -57,6 +67,14 @@ class VictorAccessibilityService : AccessibilityService() {
 
     private fun extractNodeText(node: AccessibilityNodeInfo?, sb: StringBuilder, maxDepth: Int, currentDepth: Int = 0) {
         if (node == null || currentDepth > maxDepth || sb.length > 2500) return
+
+        // Strictly never capture password / PIN / sensitive masked fields
+        if (node.isPassword) return
+        val inputType = node.inputType
+        val isPasswordInput = (inputType and android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD) == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            (inputType and android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD) == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            (inputType and android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD) == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        if (isPasswordInput) return
 
         val text = node.text?.toString()?.trim()
         val desc = node.contentDescription?.toString()?.trim()
@@ -107,17 +125,24 @@ class VictorAccessibilityService : AccessibilityService() {
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun openRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
 
-    fun sendWhatsAppMessage(phoneNumber: String, message: String) {
-        try {
+    fun sendWhatsAppMessage(phoneNumber: String, message: String): Boolean {
+        return try {
             val cleanNumber = phoneNumber.replace(Regex("[^0-9+]"), "")
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 data = Uri.parse("https://api.whatsapp.com/send?phone=$cleanNumber&text=${Uri.encode(message)}")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            startActivity(intent)
-            VictorContextStore.recordAction("Dispatched WhatsApp to $phoneNumber")
+            if (intent.resolveActivity(packageManager) == null) {
+                VictorContextStore.recordAction("WhatsApp not installed or cannot handle URI")
+                false
+            } else {
+                startActivity(intent)
+                VictorContextStore.recordAction("Opened WhatsApp composer for $phoneNumber")
+                true
+            }
         } catch (e: Exception) {
             VictorContextStore.recordAction("Failed WhatsApp dispatch: ${e.message}")
+            false
         }
     }
 }

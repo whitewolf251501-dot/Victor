@@ -152,6 +152,10 @@ export default function LoginPage() {
               'SEND MAGIC LINK'
             )}
           </button>
+
+          <div className="pt-2 text-center text-[11px] font-mono text-slate-500">
+            Authenticated owner session required.
+          </div>
         </form>
 
         {/* Footer */}

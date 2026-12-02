@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 data class AuthUiState(
     val isLoading: Boolean = false,
     val isAuthenticated: Boolean = false,
+    val isAuthChecked: Boolean = false,
     val error: String? = null,
     val magicLinkSent: Boolean = false
 )
@@ -31,7 +32,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun checkAuthStatus() {
         viewModelScope.launch {
             val loggedIn = repository.isUserLoggedIn()
-            _uiState.update { it.copy(isAuthenticated = loggedIn) }
+            _uiState.update { it.copy(isAuthenticated = loggedIn, isAuthChecked = true) }
             if (loggedIn) {
                 // Ensure device is registered and online
                 deviceManager.onAppStart()

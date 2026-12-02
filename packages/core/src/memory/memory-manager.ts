@@ -18,6 +18,7 @@ export interface RetrieveOptions {
   limit?: number;
   category?: MemoryCategory;
   minImportance?: MemoryImportance;
+  queryEmbedding?: number[];
 }
 
 export interface MemorySaveOptions {
@@ -25,6 +26,7 @@ export interface MemorySaveOptions {
   confidence?: number;
   source?: string;
   sourceRef?: string;
+  embedding?: number[];
   embeddingModel?: string;
   embeddingVersion?: string;
 }
@@ -114,22 +116,38 @@ export class MemoryManager {
     // Sanitize any potential bearer tokens, secret patterns, or credentials
     const sanitizedContent = SecretSanitizer.sanitizeString(trimmed);
 
-    const { data, error } = await this.supabase
+    const insertRow: Record<string, any> = {
+      owner_id: this.ownerId,
+      content: sanitizedContent,
+      category,
+      importance,
+      provenance,
+      confidence,
+      source,
+      source_ref: options.sourceRef ?? null,
+      embedding_model: options.embeddingModel ?? null,
+      embedding_version: options.embeddingVersion ?? null,
+    };
+    if (options.embedding && options.embedding.length > 0) {
+      insertRow.embedding = options.embedding;
+    }
+
+    let { data, error } = await this.supabase
       .from('memories')
-      .insert({
-        owner_id: this.ownerId,
-        content: sanitizedContent,
-        category,
-        importance,
-        provenance,
-        confidence,
-        source,
-        source_ref: options.sourceRef ?? null,
-        embedding_model: options.embeddingModel ?? null,
-        embedding_version: options.embeddingVersion ?? null,
-      })
+      .insert(insertRow)
       .select(MEMORY_SELECT_FIELDS)
       .single();
+
+    if (error && error.message?.toLowerCase().includes('embedding') && 'embedding' in insertRow) {
+      delete insertRow.embedding;
+      const retry = await this.supabase
+        .from('memories')
+        .insert(insertRow)
+        .select(MEMORY_SELECT_FIELDS)
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data) {
       throw new Error(`Failed to save memory: ${error?.message ?? 'Database error'}`);
@@ -139,7 +157,7 @@ export class MemoryManager {
   }
 
   /**
-   * Retrieves relevant memories scored by keyword match, importance, and recency.
+   * Retrieves relevant memories scored by keyword match, semantic similarity, importance, and recency.
    */
   async retrieve(query: string, options?: RetrieveOptions): Promise<Memory[]> {
     try {
@@ -148,7 +166,8 @@ export class MemoryManager {
         this.supabase,
         this.ownerId,
         query,
-        limit * 2
+        limit * 2,
+        options?.queryEmbedding
       );
 
       if (options?.category) {

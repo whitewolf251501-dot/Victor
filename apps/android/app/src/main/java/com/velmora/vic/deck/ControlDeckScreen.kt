@@ -66,9 +66,14 @@ fun ControlDeckScreen(
         }
     }
 
-    // Determine target dashboard URL:
-    // With 'adb reverse tcp:3000 tcp:3000', localhost:3000 connects directly to PC Next.js server!
-    val dashboardUrl = "http://localhost:3000/dashboard"
+    // Resolve effective dashboard URL dynamically from VicConfig (DataStore override or BuildConfig/emulator host)
+    var dashboardUrl by remember { mutableStateOf("${VicConfig.defaultWebApiUrl}/dashboard") }
+    LaunchedEffect(Unit) {
+        val effectiveBase = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
+        val resolved = "$effectiveBase/dashboard"
+        dashboardUrl = resolved
+        webViewRef?.loadUrl(resolved)
+    }
 
     Box(
         modifier = Modifier

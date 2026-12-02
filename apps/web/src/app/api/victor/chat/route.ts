@@ -1,28 +1,103 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/admin';
 import {
-  GeminiProvider,
-  OpenAICompatibleProvider,
-  DeterministicProvider,
-  ModelRouter,
-  buildSystemPrompt,
-  retrieveRelevantMemories,
-  formatMemoriesForPrompt,
   getOrCreateConversation,
   getRecentMessages,
   MemoryManager,
   extractMemoriesFromMessage,
   CapabilityRegistry,
   BUILTIN_CAPABILITIES,
+  BUILTIN_ADAPTERS,
+  CapabilityInvoker,
   AuthorityEngine,
-  executeWebSearch,
 } from '@victor/core';
+import {
+  authenticateRequest,
+  createUserEmbeddingService,
+  resolveModelRouter,
+  assembleIntelligenceContext,
+  persistMessageSafe,
+} from '@/lib/victor/gateway-core';
 import type { Message, MessageId, DeviceId, IdentityContext, OwnerId, ExecutionId, CapabilityId } from '@victor/shared';
 
 export interface ChatRequestBody {
   message?: string;
   conversationId?: string;
   deviceType?: string;
+  stream?: boolean;
+  screenImageBase64?: string;
+  approvalAction?: {
+    token: string;
+    decision: 'approve' | 'deny';
+  };
+}
+
+const DEVICE_EXECUTION_CAPABILITIES = new Set([
+  'vic.app.launch',
+  'vic.call.make',
+  'vic.message.send',
+  'vic.message.draft',
+  'vic.file.write',
+  'vic.reminder.set',
+  'vic.notification.send',
+  'vic.device.info',
+  'vic.screen.interact',
+]);
+
+function mapCapabilityToDeviceActionType(capabilityId: string): string {
+  switch (capabilityId) {
+    case 'vic.app.launch':
+      return 'app_launch';
+    case 'vic.call.make':
+      return 'phone_call';
+    case 'vic.message.send':
+      return 'send_message';
+    case 'vic.message.draft':
+      return 'draft_message';
+    case 'vic.file.write':
+      return 'file_write';
+    case 'vic.reminder.set':
+      return 'set_reminder';
+    case 'vic.notification.send':
+      return 'send_notification';
+    case 'vic.device.info':
+      return 'device_info';
+    case 'vic.screen.interact':
+      return 'screen_interact';
+    default:
+      return capabilityId;
+  }
+}
+
+function buildDeviceActionEnvelope(
+  capabilityId: string,
+  executionId: string,
+  params: Record<string, unknown>,
+  approvalToken?: string
+) {
+  const stringParams: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (v !== undefined && v !== null) {
+      stringParams[k] = typeof v === 'string' ? v : JSON.stringify(v);
+    }
+  }
+  const target =
+    (stringParams.app ||
+      stringParams.target ||
+      stringParams.recipient ||
+      stringParams.file ||
+      stringParams.path ||
+      stringParams.title) ?? undefined;
+
+  return {
+    type: mapCapabilityToDeviceActionType(capabilityId),
+    capabilityId,
+    executionId,
+    approvalToken,
+    target,
+    params: stringParams,
+  };
 }
 
 interface ExplicitMemoryCommand {
@@ -106,8 +181,28 @@ function detectActionIntent(text: string): ActionIntent | null {
       params: { raw: clean },
     };
   }
+  if (lower.includes('wipe audit') || lower.includes('clear audit log') || lower.includes('delete audit log')) {
+    return {
+      capabilityId: 'vic.system.wipe_audit_log',
+      actionName: 'Wipe Audit Log',
+      params: { raw: clean },
+    };
+  }
 
-  // 2. Action keywords from spec:
+  // 2. Device telemetry (L0 Read-Only)
+  if (
+    /(?:battery\s+level|battery\s+status|device\s+info|device\s+status|storage\s+left|free\s+storage|system\s+info)/i.test(
+      lower
+    )
+  ) {
+    return {
+      capabilityId: 'vic.device.info',
+      actionName: 'Inspect Device Info',
+      params: { raw: clean },
+    };
+  }
+
+  // 3. Action keywords from spec:
   // "search for"
   const searchMatch = /(?:search\s+for|search\s+the\s+web\s+for|web\s+search(?:\s+for)?)\s+(.+)/i.exec(clean);
   if (searchMatch) {
@@ -118,8 +213,49 @@ function detectActionIntent(text: string): ActionIntent | null {
     };
   }
 
-  // "send" / "send a message to"
-  const sendMatch = /(?:send\s+(?:a\s+)?message\s+to|send\s+(?:a\s+)?text\s+to|send\s+email\s+to)\s+(.+)/i.exec(clean);
+  // "set a reminder / remind me"
+  const reminderMatch = /(?:set\s+(?:a\s+)?reminder(?:\s+for|\s+to)?|remind\s+me(?:\s+to)?)\s+(.+)/i.exec(clean);
+  if (reminderMatch) {
+    const rawReminder = reminderMatch[1].trim();
+    const timeMatch = /\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i.exec(rawReminder);
+    return {
+      capabilityId: 'vic.reminder.set',
+      actionName: 'Set Reminder',
+      params: {
+        title: rawReminder.replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?/i, '').trim() || rawReminder,
+        ...(timeMatch ? { time: timeMatch[1].trim() } : {}),
+      },
+    };
+  }
+
+  // "send notification"
+  const notifyMatch = /(?:send\s+(?:a\s+)?notification(?:\s+saying|\s+with)?|notify\s+me)\s+(.+)/i.exec(clean);
+  if (notifyMatch) {
+    return {
+      capabilityId: 'vic.notification.send',
+      actionName: 'Send Notification',
+      params: { title: 'Victor Noctis', body: notifyMatch[1].trim() },
+    };
+  }
+
+  // "send" / "send a message to <recipient> saying <text>"
+  const sendWithTextMatch =
+    /(?:send\s+(?:a\s+)?(?:message|text|sms|whatsapp(?:\s+message)?)\s+to)\s+(.+?)\s+(?:saying|with(?:\s+text)?|that|:)\s+(.+)/i.exec(
+      clean
+    );
+  if (sendWithTextMatch) {
+    return {
+      capabilityId: 'vic.message.send',
+      actionName: 'Send Message',
+      params: {
+        recipient: sendWithTextMatch[1].trim(),
+        text: sendWithTextMatch[2].trim(),
+        channel: lower.includes('whatsapp') ? 'whatsapp' : 'sms',
+      },
+    };
+  }
+
+  const sendMatch = /(?:send\s+(?:a\s+)?(?:message|text|sms|whatsapp)\s+to|send\s+email\s+to)\s+(.+)/i.exec(clean);
   if (sendMatch) {
     return {
       capabilityId: 'vic.message.send',
@@ -132,11 +268,23 @@ function detectActionIntent(text: string): ActionIntent | null {
     return {
       capabilityId: 'vic.message.send',
       actionName: 'Send Message',
-      params: { target: genericSend[1].trim() },
+      params: { target: genericSend[1].trim(), recipient: genericSend[1].trim() },
     };
   }
 
-  // "write to", "save file"
+  // "write to <file> content ..." / "save file <file>"
+  const writeWithContentMatch =
+    /(?:write\s+to(?:\s+file)?|save\s+file)\s+([^\s]+)\s+(?:with(?:\s+content)?|saying|:)\s+(.+)/i.exec(clean);
+  if (writeWithContentMatch) {
+    return {
+      capabilityId: 'vic.file.write',
+      actionName: 'Write File',
+      params: {
+        file: writeWithContentMatch[1].trim(),
+        content: writeWithContentMatch[2].trim(),
+      },
+    };
+  }
   const writeMatch = /(?:write\s+to(?:\s+file)?|save\s+file)\s+(.+)/i.exec(clean);
   if (writeMatch) {
     return {
@@ -146,11 +294,24 @@ function detectActionIntent(text: string): ActionIntent | null {
     };
   }
 
+  // "tap / click / press on screen" (L3 Accessibility Screen Interaction)
+  const screenTapMatch = /(?:tap\s+on\s+screen|tap\s+button|click\s+on\s+screen|press\s+button)\s+(.+)/i.exec(clean);
+  if (screenTapMatch) {
+    return {
+      capabilityId: 'vic.screen.interact',
+      actionName: 'Screen Interaction',
+      params: { action: 'tap', target: screenTapMatch[1].trim() },
+    };
+  }
+
   // "open", "launch"
   const launchMatch = /(?:launch|open)\s+(.+)/i.exec(clean);
   if (launchMatch) {
-    const target = launchMatch[1].trim();
-    if (!['up', 'mind', 'source', 'settings', 'conversation', 'memories'].includes(target.toLowerCase())) {
+    const target = launchMatch[1]
+      .trim()
+      .replace(/\s+(?:for\s+me|please|now|right\s+now|app|application)$/i, '')
+      .trim();
+    if (target && !['up', 'mind', 'source', 'settings', 'conversation', 'memories'].includes(target.toLowerCase())) {
       return {
         capabilityId: 'vic.app.launch',
         actionName: 'Launch Application',
@@ -192,21 +353,7 @@ export async function POST(request: NextRequest) {
     const supabase = await createClient();
 
     // 1. Authenticate the request - reject if no valid session (supports cookies or Bearer token)
-    const authHeader = request.headers.get('authorization');
-    let user = null;
-    let authError = null;
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-      const res = await supabase.auth.getUser(token);
-      user = res.data.user;
-      authError = res.error;
-    }
-    if (!user) {
-      const res = await supabase.auth.getUser();
-      user = res.data.user;
-      authError = res.error;
-    }
+    const { user, error: authError } = await authenticateRequest(request, supabase);
 
     if (authError || !user) {
       return NextResponse.json(
@@ -226,18 +373,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { message, conversationId, deviceType } = body;
+    const { message: rawMessage, conversationId, deviceType, stream, screenImageBase64, approvalAction } = body;
+    const message =
+      rawMessage && typeof rawMessage === 'string' && rawMessage.trim().length > 0
+        ? rawMessage
+        : approvalAction?.decision === 'approve'
+          ? 'yes'
+          : approvalAction?.decision === 'deny'
+            ? 'no'
+            : '';
 
-    if (!message || typeof message !== 'string' || message.trim().length === 0) {
+    const wantsStream =
+      Boolean(stream) ||
+      request.headers.get('accept')?.includes('text/event-stream') === true;
+
+    if (!message || message.trim().length === 0) {
       return NextResponse.json(
         { error: 'Invalid directive: Message text cannot be empty.' },
         { status: 400 }
       );
     }
 
-    // Initialize Capability Registry & VTE Authority Engine
+    // Initialize Capability Registry (with real BUILTIN_ADAPTERS) & VTE Authority Engine
     const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);
-    const authorityEngine = new AuthorityEngine(registry, supabase);
+    for (const adapter of BUILTIN_ADAPTERS) {
+      registry.registerAdapter(adapter);
+    }
+    const vteClient = createServiceClient() ?? supabase;
+    const authorityEngine = new AuthorityEngine(registry, vteClient);
+    const capabilityInvoker = new CapabilityInvoker(registry, authorityEngine);
 
     // Retrieve owner profile display name
     const { data: profile } = await supabase
@@ -245,29 +409,6 @@ export async function POST(request: NextRequest) {
       .select('display_name')
       .eq('id', user.id)
       .maybeSingle();
-
-    // Fetch active API provider from user_api_settings (priority over env)
-    let activeApiSetting: {
-      provider: string;
-      api_key: string;
-      base_url?: string | null;
-      model_override?: string | null;
-    } | null = null;
-
-    try {
-      const { data: dbSetting } = await supabase
-        .from('user_api_settings')
-        .select('provider, api_key, base_url, model_override')
-        .eq('owner_id', user.id)
-        .eq('is_active', true)
-        .maybeSingle();
-
-      if (dbSetting) {
-        activeApiSetting = dbSetting;
-      }
-    } catch {
-      // Table might not exist yet before migrations run
-    }
 
     const ownerName =
       profile?.display_name ??
@@ -316,20 +457,46 @@ export async function POST(request: NextRequest) {
 
     let victorResponse: string = '';
     let approvalToken: string | undefined;
-    let actionPayload: { type: string; target?: string; params?: any } | undefined;
+    let pendingAction:
+      | {
+          token: string;
+          capabilityId: string;
+          actionName: string;
+          params: Record<string, unknown>;
+        }
+      | undefined;
+    let actionPayload:
+      | {
+          type: string;
+          capabilityId?: string;
+          executionId?: string;
+          approvalToken?: string;
+          target?: string;
+          params?: Record<string, string>;
+        }
+      | undefined;
 
     // Check for user confirmation/denial of a pending L3 approval
-    const isConfirmation = isConfirmationMessage(message);
-    const isDenial = isDenialMessage(message);
+    const isConfirmation =
+      approvalAction?.decision === 'approve' || isConfirmationMessage(message);
+    const isDenial =
+      approvalAction?.decision === 'deny' || isDenialMessage(message);
 
     if (isConfirmation || isDenial) {
-      const { data: pending } = await supabase
+      let pendingQuery = supabase
         .from('pending_approvals')
         .select('*')
         .eq('owner_id', user.id)
         .is('confirmed_at', null)
         .is('denied_at', null)
-        .gt('expires_at', new Date().toISOString())
+        .is('consumed_at', null)
+        .gt('expires_at', new Date().toISOString());
+
+      if (approvalAction?.token) {
+        pendingQuery = pendingQuery.eq('token', approvalAction.token);
+      }
+
+      const { data: pending } = await pendingQuery
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -344,15 +511,70 @@ export async function POST(request: NextRequest) {
             user.id,
             pending.params
           );
-          if (confirmed) {
-            victorResponse = `Action confirmed: ${actionName}. Result: The operation has been authorized and dispatched.`;
+          if (!confirmed) {
+            victorResponse = `Action confirmation failed for ${actionName}. The approval token may have expired or parameters changed.`;
+          } else if (DEVICE_EXECUTION_CAPABILITIES.has(pending.capability_id)) {
+            const consumedAt = new Date().toISOString();
+            await supabase
+              .from('pending_approvals')
+              .update({ consumed_at: consumedAt })
+              .eq('token', pending.token)
+              .eq('owner_id', user.id);
+
+            const executionId = crypto.randomUUID() as ExecutionId;
+            await authorityEngine.recordExecution(
+              user.id as OwnerId,
+              {
+                executionId,
+                state: 'queued',
+                authorized: true,
+                executionTimeMs: 0,
+                timestamps: { requestedAt: consumedAt },
+                evidence: {
+                  verified: false,
+                  verificationLevel: 'none',
+                  timestamp: consumedAt,
+                  verifier: 'device-dispatch',
+                  notes: 'Approved by owner; awaiting device execution receipt.',
+                },
+              },
+              pending.capability_id
+            );
+
+            actionPayload = buildDeviceActionEnvelope(
+              pending.capability_id,
+              executionId,
+              pending.params ?? {},
+              pending.token
+            );
+
+            victorResponse =
+              deviceType === 'android'
+                ? `Approved: ${actionName}. Executing on device and awaiting verification...`
+                : `Approved: ${actionName}. Dispatched envelope (${executionId}); Android device confirmation is required to verify completion.`;
+          } else if (registry.getAdapter(pending.capability_id)) {
+            const execRes = await capabilityInvoker.invoke(
+              {
+                capabilityId: pending.capability_id as CapabilityId,
+                params: pending.params ?? {},
+                approvalToken: pending.token,
+              },
+              identityContext
+            );
+            if (execRes.success) {
+              victorResponse = `Approved and executed: ${actionName}. Result verified (${execRes.executionTimeMs}ms).`;
+            } else {
+              victorResponse = `Approved ${actionName}, but execution failed: ${execRes.error || 'Unknown error'}.`;
+            }
           } else {
-            victorResponse = `Action confirmation failed for ${actionName}. The token may have expired.`;
+            victorResponse = `Approved ${actionName}, but execution cannot proceed because no real executor is implemented for '${pending.capability_id}'.`;
           }
         } else {
           await authorityEngine.denyApproval(pending.token, user.id);
           victorResponse = `Action cancelled: ${actionName}. Result: Operation was aborted by owner request.`;
         }
+      } else if (approvalAction?.token) {
+        victorResponse = 'No matching active approval request found (it may have expired or already been resolved).';
       }
     }
 
@@ -438,79 +660,90 @@ export async function POST(request: NextRequest) {
           if (!authResult.authorized && authResult.requiresApproval) {
             // L3: Requires explicit user approval
             approvalToken = authResult.approvalToken;
-            victorResponse = `Action staged: ${actionIntent.actionName}. Do you want me to proceed? Reply 'yes' to confirm.`;
+            pendingAction = {
+              token: authResult.approvalToken ?? '',
+              capabilityId: actionIntent.capabilityId,
+              actionName: actionIntent.actionName,
+              params: actionIntent.params,
+            };
+            victorResponse = `Action staged: ${actionIntent.actionName}. Do you want me to proceed? Reply 'yes' or tap Approve to confirm.`;
           } else if (!authResult.authorized) {
             // L4 or unavailable/restricted
-            victorResponse = `Action attempted: ${actionIntent.actionName}. I can't do that — it's outside what I'm authorized to do.`;
+            victorResponse = `Action denied: ${actionIntent.actionName}. ${authResult.reason || "I can't do that — it's restricted by Trust & Execution policy."}`;
           } else {
-            // L0 - L2: Authorized, execute through VTE execution pipeline
-            if (actionIntent.capabilityId === 'vic.web.search') {
-              const query = (actionIntent.params.query as string) || message;
-              const execResult = await authorityEngine.executeEnvelope(
+            // L0 - L2: Authorized — route to real device envelope or real server CapabilityInvoker adapter
+            if (DEVICE_EXECUTION_CAPABILITIES.has(actionIntent.capabilityId)) {
+              const executionId = crypto.randomUUID() as ExecutionId;
+              const nowIso = new Date().toISOString();
+              await authorityEngine.recordExecution(
+                user.id as OwnerId,
                 {
-                  executionId: crypto.randomUUID() as ExecutionId,
-                  identityContext,
+                  executionId,
+                  state: 'queued',
+                  authorized: true,
+                  executionTimeMs: 0,
+                  timestamps: { requestedAt: nowIso },
+                  evidence: {
+                    verified: false,
+                    verificationLevel: 'none',
+                    timestamp: nowIso,
+                    verifier: 'device-dispatch',
+                    notes: 'Authorized L0-L2 capability dispatched to device; awaiting receipt.',
+                  },
+                },
+                actionIntent.capabilityId
+              );
+              actionPayload = buildDeviceActionEnvelope(
+                actionIntent.capabilityId,
+                executionId,
+                actionIntent.params
+              );
+              victorResponse = `Dispatching ${actionIntent.actionName} to your device...`;
+            } else if (registry.getAdapter(actionIntent.capabilityId)) {
+              const execResult = await capabilityInvoker.invoke(
+                {
                   capabilityId: actionIntent.capabilityId as CapabilityId,
                   params: actionIntent.params,
-                  payloadHash: authResult.payloadHash ?? '',
-                  riskClassification: authResult.riskClassification ?? 'reversible',
-                  authorityLevel: authResult.level,
-                  createdAt: new Date().toISOString(),
                 },
-                async () => {
-                  const searchResult = await executeWebSearch(query);
-                  return {
-                    data: searchResult,
-                    evidence: {
-                      verified: true,
-                      verificationLevel: 'deterministic',
-                      timestamp: new Date().toISOString(),
-                      verifier: 'web-search-adapter',
-                    },
-                  };
-                }
+                identityContext
               );
 
-              if (execResult.state === 'succeeded' && execResult.data) {
-                const searchData = execResult.data as { results: any[]; source: string };
-                if (searchData.results.length > 0) {
-                  const formatted = searchData.results
-                    .slice(0, 5)
-                    .map((r: any, i: number) => `${i + 1}. **${r.title}**\n   ${r.snippet}\n   ${r.url}`)
-                    .join('\n\n');
-                  victorResponse = `Action attempted: Web Search for "${query}". Result: Found ${searchData.results.length} real-time results (${searchData.source}):\n\n${formatted}`;
+              if (execResult.success && execResult.data) {
+                if (actionIntent.capabilityId === 'vic.web.search') {
+                  const query = (actionIntent.params.query as string) || message;
+                  const searchData = execResult.data as { results: any[]; source: string };
+                  if (Array.isArray(searchData.results) && searchData.results.length > 0) {
+                    const formatted = searchData.results
+                      .slice(0, 5)
+                      .map((r: any, i: number) => `${i + 1}. **${r.title}**\n   ${r.snippet}\n   ${r.url}`)
+                      .join('\n\n');
+                    victorResponse = `Action completed: Web Search for "${query}". Found ${searchData.results.length} real-time results (${searchData.source}):\n\n${formatted}`;
+                  } else {
+                    victorResponse = `Web Search for "${query}" completed via ${searchData.source}, but no relevant results were found.`;
+                  }
                 } else {
-                  victorResponse = `Action attempted: Web Search for "${query}". Result: Search completed via ${searchData.source}, but no relevant results were found.`;
+                  victorResponse = `Action completed: ${actionIntent.actionName}.\n${JSON.stringify(execResult.data, null, 2)}`;
                 }
               } else {
-                victorResponse = `Action execution failed: ${execResult.error || 'Unknown error'}`;
+                victorResponse = `Action execution failed for ${actionIntent.actionName}: ${execResult.error || 'Unknown error'}`;
               }
-            } else if (actionIntent.capabilityId === 'vic.app.launch') {
-              const targetApp = String(actionIntent.params.app || '');
-              victorResponse = `Opening ${targetApp}... Directive dispatched.`;
-              actionPayload = { type: 'app_launch', target: targetApp };
-            } else if (actionIntent.capabilityId === 'vic.message.draft') {
-              victorResponse = `Draft prepared for ${actionIntent.params.recipient || 'recipient'}: "${actionIntent.params.text || ''}".`;
-              actionPayload = { type: 'draft_message', params: actionIntent.params };
             } else {
-              victorResponse = `Action attempted: ${actionIntent.actionName}. Result: Operation authorized (Level ${authResult.level}) and completed.`;
+              victorResponse = `Action unavailable: ${actionIntent.actionName} (${actionIntent.capabilityId}) has no executable adapter.`;
             }
           }
         } else {
-          // Standard AI generation flow with Gemini
-          const relevantMemories = await retrieveRelevantMemories(
-            supabase,
-            user.id,
-            message,
-            10
-          );
-          const formattedMemories = formatMemoriesForPrompt(relevantMemories);
+          // Standard AI generation flow with unified Memory + Hybrid RAG + ContextAssembler + ModelRouter
+          const embedder = await createUserEmbeddingService(supabase, user.id);
+          const modelRouter = await resolveModelRouter(supabase, user.id);
 
-          const systemPrompt = buildSystemPrompt({
-            ownerName,
-            memories: formattedMemories,
-            deviceType: deviceType || 'web',
-          });
+          if (!modelRouter) {
+            return NextResponse.json({
+              response:
+                'Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.',
+              requiresSetup: true,
+              conversationId: conversation.id,
+            });
+          }
 
           const historyWithCurrent: Message[] = [
             ...recentMessages,
@@ -524,49 +757,103 @@ export async function POST(request: NextRequest) {
             },
           ];
 
-          // Resolve AI provider: DB key takes priority over env key; env key is fallback only
-          let primaryProvider: any = null;
-          let fallbackProvider: any = null;
+          const rawCleanImg =
+            typeof screenImageBase64 === 'string' && screenImageBase64.trim().length > 0
+              ? screenImageBase64.replace(/^data:image\/\w+;base64,/i, '').trim()
+              : undefined;
+          const imageAttachment =
+            rawCleanImg && rawCleanImg.length <= 4_000_000
+              ? ({ mimeType: 'image/jpeg', base64Data: rawCleanImg } as const)
+              : undefined;
 
-          if (activeApiSetting) {
-            if (activeApiSetting.provider === 'gemini') {
-              primaryProvider = new GeminiProvider(activeApiSetting.api_key);
-            } else {
-              primaryProvider = new OpenAICompatibleProvider({
-                baseUrl: activeApiSetting.base_url || undefined,
-                modelName: activeApiSetting.model_override || undefined,
-                apiKey: activeApiSetting.api_key,
-              });
-            }
-          } else if (process.env.GEMINI_API_KEY) {
-            primaryProvider = new GeminiProvider();
-          } else if (process.env.OPENAI_API_KEY) {
-            primaryProvider = new OpenAICompatibleProvider();
-          }
+          const assembled = await assembleIntelligenceContext({
+            supabase,
+            ownerId: user.id,
+            ownerName,
+            query: message.trim(),
+            conversationId: conversation.id,
+            deviceType: deviceType || 'web',
+            recentMessages: historyWithCurrent,
+            embedder,
+            imageAttachment,
+          });
 
-          if (!primaryProvider) {
-            return NextResponse.json({
-              response:
-                "Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.",
-              requiresSetup: true,
+          if (wantsStream) {
+            // Persist user message before streaming assistant chunks
+            await persistMessageSafe({
+              supabase,
               conversationId: conversation.id,
+              ownerId: user.id,
+              role: 'user',
+              content: message.trim(),
+              deviceId: resolvedDeviceId,
+            });
+
+            const encoder = new TextEncoder();
+            const streamBody = new ReadableStream({
+              async start(controller) {
+                let fullReply = '';
+                try {
+                  for await (const { chunk } of modelRouter.streamResponse(
+                    assembled.messages,
+                    assembled.systemPrompt
+                  )) {
+                    fullReply += chunk;
+                    controller.enqueue(
+                      encoder.encode(`data: ${JSON.stringify({ chunk })}\n\n`)
+                    );
+                  }
+                  const savedAssistant = await persistMessageSafe({
+                    supabase,
+                    conversationId: conversation.id,
+                    ownerId: user.id,
+                    role: 'assistant',
+                    content: fullReply || 'Standing by, Commander.',
+                    deviceId: resolvedDeviceId,
+                  });
+                  await supabase
+                    .from('conversations')
+                    .update({ updated_at: new Date().toISOString() })
+                    .eq('id', conversation.id);
+
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({
+                        done: true,
+                        response: fullReply,
+                        conversationId: conversation.id,
+                        messageId: savedAssistant.id,
+                        memoriesCount: assembled.memoriesCount,
+                        knowledgeCount: assembled.knowledgeCount,
+                      })}\n\n`
+                    )
+                  );
+                } catch (streamErr: unknown) {
+                  const msg =
+                    streamErr instanceof Error ? streamErr.message : 'Streaming failure';
+                  controller.enqueue(
+                    encoder.encode(`data: ${JSON.stringify({ error: msg })}\n\n`)
+                  );
+                } finally {
+                  controller.close();
+                }
+              },
+            });
+
+            return new NextResponse(streamBody, {
+              headers: {
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'Cache-Control': 'no-cache, no-transform',
+                Connection: 'keep-alive',
+              },
             });
           }
 
-          fallbackProvider =
-            process.env.OPENAI_API_KEY && primaryProvider instanceof GeminiProvider
-              ? new OpenAICompatibleProvider()
-              : new DeterministicProvider({
-                  defaultResponse: 'Tactical link established. Victor Noctis standing by.',
-                });
-          const modelRouter = new ModelRouter({
-            primary: primaryProvider,
-            fallback: fallbackProvider,
-            timeoutMs: 15000,
-          });
-
           try {
-            const routed = await modelRouter.generateResponse(historyWithCurrent, systemPrompt);
+            const routed = await modelRouter.generateResponse(
+              assembled.messages,
+              assembled.systemPrompt
+            );
             const rawModelResponse = routed.content;
 
             // Also inspect model's planned response for action intent
@@ -577,6 +864,7 @@ export async function POST(request: NextRequest) {
                 params: modelActionIntent.params,
                 ownerId: user.id,
                 deviceId: resolvedDeviceId ?? undefined,
+                identityContext,
               });
 
               if (!authResult.authorized && authResult.requiresApproval) {
@@ -586,13 +874,17 @@ export async function POST(request: NextRequest) {
                 victorResponse = `Action attempted: ${modelActionIntent.actionName}. I can't do that — it's outside what I'm authorized to do.`;
               } else if (modelActionIntent.capabilityId === 'vic.web.search') {
                 const query = (modelActionIntent.params.query as string) || message;
-                const searchResult = await executeWebSearch(query);
-                if (searchResult.results.length > 0) {
-                  const formatted = searchResult.results
+                const searchExec = await capabilityInvoker.invoke<{ results: Array<{ title: string; snippet: string; url: string }> }>(
+                  { capabilityId: 'vic.web.search' as CapabilityId, params: { query } },
+                  identityContext
+                );
+                const results = searchExec.data?.results ?? [];
+                if (searchExec.success && results.length > 0) {
+                  const formatted = results
                     .slice(0, 5)
                     .map((r, i) => `${i + 1}. **${r.title}**\n   ${r.snippet}\n   ${r.url}`)
                     .join('\n\n');
-                  victorResponse = `${rawModelResponse}\n\nAction executed: Web Search. Found ${searchResult.results.length} results:\n\n${formatted}`;
+                  victorResponse = `${rawModelResponse}\n\nAction executed: Web Search. Found ${results.length} results:\n\n${formatted}`;
                 } else {
                   victorResponse = rawModelResponse;
                 }
@@ -608,7 +900,7 @@ export async function POST(request: NextRequest) {
             if (errorMsg.includes('MISSING_API_KEY') || errorMsg.includes('not configured')) {
               return NextResponse.json({
                 response:
-                  "Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.",
+                  'Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.',
                 requiresSetup: true,
                 conversationId: conversation.id,
               });
@@ -625,45 +917,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Save user message to messages table
-    const { error: userMsgErr } = await supabase.from('messages').insert({
-      conversation_id: conversation.id,
-      owner_id: user.id,
+    // Save user & assistant messages with monotonic sequence ordering
+    await persistMessageSafe({
+      supabase,
+      conversationId: conversation.id,
+      ownerId: user.id,
       role: 'user',
       content: message.trim(),
-      device_id: resolvedDeviceId,
+      deviceId: resolvedDeviceId,
     });
 
-    if (userMsgErr) {
-      return NextResponse.json(
-        { error: `Database failure saving user directive: ${userMsgErr.message}` },
-        { status: 500 }
-      );
-    }
-
-    // Save Victor's response to messages table
-    const { data: assistantMsg, error: assistantMsgErr } = await supabase
-      .from('messages')
-      .insert({
-        conversation_id: conversation.id,
-        owner_id: user.id,
-        role: 'assistant',
-        content: victorResponse,
-        device_id: resolvedDeviceId,
-      })
-      .select('id')
-      .single();
-
-    if (assistantMsgErr || !assistantMsg) {
-      return NextResponse.json(
-        {
-          error: `Database failure saving intelligence response: ${
-            assistantMsgErr?.message ?? 'Unknown error'
-          }`,
-        },
-        { status: 500 }
-      );
-    }
+    const assistantMsg = await persistMessageSafe({
+      supabase,
+      conversationId: conversation.id,
+      ownerId: user.id,
+      role: 'assistant',
+      content: victorResponse,
+      deviceId: resolvedDeviceId,
+    });
 
     // Update conversation updated_at
     await supabase
@@ -705,6 +976,7 @@ export async function POST(request: NextRequest) {
       conversationId: conversation.id,
       messageId: assistantMsg.id,
       approvalToken,
+      pendingAction,
       action: actionPayload,
     });
   } catch (err: unknown) {

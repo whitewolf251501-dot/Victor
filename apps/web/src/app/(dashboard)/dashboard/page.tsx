@@ -92,12 +92,23 @@ export default function MobileLandscapeDashboard() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lastReply, setLastReply] = useState<string | null>(null);
 
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+
   // Live data states
   const [activeProvider, setActiveProvider] = useState<{
     provider: string | null;
     model: string | null;
     hasKey: boolean;
-  }>({ provider: 'Gemini', model: 'gemini-2.0-flash', hasKey: true });
+  }>({ provider: null, model: null, hasKey: false });
+  const [apiKeysList, setApiKeysList] = useState<any[]>([]);
+  const [newKeyProvider, setNewKeyProvider] = useState<'gemini' | 'groq' | 'openai' | 'brave'>('gemini');
+  const [newKeyValue, setNewKeyValue] = useState('');
+  const [newKeyModel, setNewKeyModel] = useState('gemini-3.5-flash');
+  const [integrationFeedback, setIntegrationFeedback] = useState<string | null>(null);
+  const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null);
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const [preferencesFeedback, setPreferencesFeedback] = useState<string | null>(null);
   
   const [memories, setMemories] = useState<any[]>([]);
   const [memorySearch, setMemorySearch] = useState('');
@@ -245,7 +256,31 @@ export default function MobileLandscapeDashboard() {
     fetch('/api/victor/system')
       .then((r) => r.json())
       .then((d) => {
-        if (d) setSystemHealth(d);
+        if (d && !d.error) setSystemHealth(d);
+      })
+      .catch(() => {});
+
+    // 9. Configured API Keys & Providers
+    fetch('/api/settings/api-keys')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && Array.isArray(d.keys)) setApiKeysList(d.keys);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/settings/preferences')
+      .then((r) => r.json())
+      .then((d) => {
+        const p = d?.preferences;
+        if (p) {
+          if (typeof p.voiceRate === 'number') setVoiceRate(p.voiceRate);
+          if (typeof p.voicePitch === 'number') setVoicePitch(p.voicePitch);
+          if (typeof p.voiceLanguage === 'string') setVoiceLanguage(p.voiceLanguage);
+          if (typeof p.wakeWordEnabled === 'boolean') setWakeWordEnabled(p.wakeWordEnabled);
+          if (typeof p.companionScale === 'number') setCompanionScale(p.companionScale);
+        }
       })
       .catch(() => {});
   }, []);
@@ -268,20 +303,132 @@ export default function MobileLandscapeDashboard() {
       const res = await fetch('/api/victor/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({
+          message: text,
+          conversationId: activeConversationId ?? undefined,
+          deviceType: 'web',
+        }),
       });
 
-      if (!res.ok) throw new Error('Failed to reach Victor core');
-      const data = await res.json();
-      const reply = data.reply || 'Task acknowledged, boss.';
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to reach Victor core (HTTP ${res.status})`);
+      }
+      if (data.conversationId) {
+        setActiveConversationId(data.conversationId);
+      }
+      const reply = data.response || data.reply || 'No response returned from Victor core.';
       setLastReply(reply);
       setQuickInput('');
       speak(reply);
       refreshMasterData();
-    } catch {
-      setLastReply('Failed to communicate with Victor neural core.');
+    } catch (err: any) {
+      setLastReply(err?.message || 'Failed to communicate with Victor neural core.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleApprovalDecision = async (token: string, decision: 'approve' | 'deny') => {
+    setApprovalFeedback(null);
+    try {
+      const res = await fetch('/api/victor/tools', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, decision }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setApprovalFeedback(data.message || data.error || `Decision recorded (${decision}).`);
+      refreshMasterData();
+    } catch (err: any) {
+      setApprovalFeedback(err?.message || 'Failed to submit approval decision.');
+    }
+  };
+
+  const handleSaveApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKeyValue.trim()) return;
+    setIntegrationFeedback(null);
+    try {
+      const res = await fetch('/api/settings/api-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: newKeyProvider,
+          apiKey: newKeyValue.trim(),
+          modelName: newKeyModel.trim() || undefined,
+          isActive: newKeyProvider !== 'brave',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setNewKeyValue('');
+        setIntegrationFeedback(`Saved ${newKeyProvider.toUpperCase()} configuration securely.`);
+        refreshMasterData();
+      } else {
+        setIntegrationFeedback(data.error || 'Failed to save provider key.');
+      }
+    } catch (err: any) {
+      setIntegrationFeedback(err?.message || 'Error saving provider key.');
+    }
+  };
+
+  const handleTestProvider = async (provider: string) => {
+    setTestingProvider(provider);
+    setIntegrationFeedback(null);
+    try {
+      const res = await fetch('/api/settings/api-keys/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setIntegrationFeedback(
+        data.ok ? `${provider.toUpperCase()} verified: ${data.message || 'Connected'}` : `${provider.toUpperCase()} check failed: ${data.error || 'Invalid key'}`
+      );
+    } catch (err: any) {
+      setIntegrationFeedback(err?.message || 'Provider test error.');
+    } finally {
+      setTestingProvider(null);
+    }
+  };
+
+  const handleDeleteProvider = async (provider: string) => {
+    setIntegrationFeedback(null);
+    try {
+      const res = await fetch(`/api/settings/api-keys?provider=${encodeURIComponent(provider)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setIntegrationFeedback(`Removed ${provider.toUpperCase()} key.`);
+        refreshMasterData();
+      }
+    } catch {}
+  };
+
+  const handleSavePreferences = async () => {
+    setSavingPreferences(true);
+    setPreferencesFeedback(null);
+    try {
+      const res = await fetch('/api/settings/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voiceRate,
+          voicePitch,
+          voiceLanguage,
+          wakeWordEnabled,
+          companionScale,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setPreferencesFeedback(
+        res.ok ? 'Preferences saved & synced to your Victor profile.' : data.error || 'Failed to save preferences.'
+      );
+    } catch (err: any) {
+      setPreferencesFeedback(err?.message || 'Failed to persist preferences.');
+    } finally {
+      setSavingPreferences(false);
     }
   };
 
@@ -489,7 +636,7 @@ export default function MobileLandscapeDashboard() {
                         </span>
                       </div>
                       <span className="text-[10px] font-mono text-slate-400">
-                        LATENCY: 18ms · VTE L2 EXECUTE
+                        LATENCY: {typeof systemHealth?.latencyMs === 'number' ? `${systemHealth.latencyMs}ms` : '--'} · VTE ENFORCED · CONTROL CENTRE (OPTIONAL)
                       </span>
                     </div>
                     <p className="text-sm sm:text-base text-[#e8f2ff] font-light leading-snug">
@@ -575,7 +722,7 @@ export default function MobileLandscapeDashboard() {
                 icon={Activity}
                 label="NEURAL CORE"
                 value={activeProvider.provider || 'Gemini'}
-                detail={activeProvider.model || 'gemini-2.0-flash'}
+                detail={activeProvider.model || 'gemini-3.5-flash'}
               />
             </div>
 
@@ -661,7 +808,7 @@ export default function MobileLandscapeDashboard() {
                 <div className="p-3 rounded-lg bg-[#070b12] border border-[#1b2a40]">
                   <span className="text-[10px] font-mono text-slate-400 uppercase">Active Model</span>
                   <div className="text-base font-bold text-white mt-1">
-                    {activeProvider.model || 'gemini-2.0-flash'}
+                    {activeProvider.model || 'gemini-3.5-flash'}
                   </div>
                   <span className="text-[11px] text-slate-400 mt-1 block">
                     Fast multimodal inference (thinking + voice synthesis)
@@ -897,14 +1044,20 @@ export default function MobileLandscapeDashboard() {
                     Scored Vector Results ({ragResults.length})
                   </span>
                   {ragResults.map((r, i) => (
-                    <div key={i} className="p-2.5 rounded-lg bg-[#070b12] border border-[#1b2a40] space-y-1">
+                    <div key={r.chunk?.id || i} className="p-2.5 rounded-lg bg-[#070b12] border border-[#1b2a40] space-y-1">
                       <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                        <span className="text-[#20caff]">Source: {r.source || 'Knowledge Ingest'}</span>
+                        <span className="text-[#20caff]">
+                          Source: {r.chunk?.documentId || r.source || 'Knowledge Index'} ({r.matchType || 'hybrid'})
+                        </span>
                         <span className="text-emerald-400 font-bold">
-                          Score: {typeof r.score === 'number' ? r.score.toFixed(3) : 'Matched'}
+                          Score: {typeof r.combinedScore === 'number'
+                            ? r.combinedScore.toFixed(3)
+                            : typeof r.score === 'number'
+                              ? r.score.toFixed(3)
+                              : 'Matched'}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-200">{r.content}</p>
+                      <p className="text-xs text-slate-200">{r.chunk?.content || r.content || ''}</p>
                     </div>
                   ))}
                 </div>
@@ -1016,6 +1169,11 @@ export default function MobileLandscapeDashboard() {
             </div>
 
             {/* Pending Approvals Queue */}
+            {approvalFeedback && (
+              <div className="p-2.5 rounded-lg bg-[#0a121e] border border-[#20caff]/40 text-xs font-mono text-[#20caff]">
+                {approvalFeedback}
+              </div>
+            )}
             {pendingApprovals.length > 0 && (
               <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
                 <span className="text-xs font-mono font-bold text-amber-400 uppercase flex items-center gap-1.5">
@@ -1024,19 +1182,30 @@ export default function MobileLandscapeDashboard() {
                 {pendingApprovals.map((app) => (
                   <div
                     key={app.id}
-                    className="p-3 rounded-lg bg-[#070b12] border border-amber-500/20 flex items-center justify-between"
+                    className="p-3 rounded-lg bg-[#070b12] border border-amber-500/20 flex items-center justify-between gap-3"
                   >
                     <div>
-                      <div className="text-xs font-bold text-white">{app.action}</div>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        Token: {app.token?.slice(0, 12)}... · Level: {app.authorityLevel}
+                      <div className="text-xs font-bold text-white">
+                        {app.action_name || app.action || app.capability_id}
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400 block">
+                        Token: {app.token?.slice(0, 12)}... · Capability: {app.capability_id} · Expires:{' '}
+                        {app.expires_at ? new Date(app.expires_at).toLocaleTimeString() : '5m TTL'}
                       </span>
                     </div>
-                    <div className="flex gap-2">
-                      <button className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs font-mono">
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleApprovalDecision(app.token, 'approve')}
+                        className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/40 text-xs font-mono"
+                      >
                         Approve
                       </button>
-                      <button className="px-2.5 py-1 rounded bg-red-500/20 text-red-400 border border-red-500/40 text-xs font-mono">
+                      <button
+                        type="button"
+                        onClick={() => handleApprovalDecision(app.token, 'deny')}
+                        className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/40 text-xs font-mono"
+                      >
                         Deny
                       </button>
                     </div>
@@ -1047,7 +1216,7 @@ export default function MobileLandscapeDashboard() {
 
             {/* Category Filter Pills */}
             <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-              {['All', 'knowledge', 'productivity', 'system', 'communication', 'media'].map((cat) => (
+              {['All', 'memory', 'device', 'communication', 'search', 'capability', 'task', 'system', 'conversation'].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setToolFilter(cat)}
@@ -1065,17 +1234,22 @@ export default function MobileLandscapeDashboard() {
             {/* Capabilities Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {filteredCapabilities.map((c) => {
-                const isL3 = c.authorityLevel === 'L3_APPROVAL_REQUIRED';
-                const isL4 = c.authorityLevel === 'L4_RESTRICTED';
+                const levelNum = typeof c.authorityLevel === 'number' ? c.authorityLevel : -1;
+                const isL4 = levelNum === 4 || c.authorityLevel === 'L4_RESTRICTED';
+                const isL3 = levelNum === 3 || c.authorityLevel === 'L3_APPROVAL_REQUIRED';
+                const levelBadge =
+                  levelNum >= 0
+                    ? `L${levelNum} ${isL4 ? 'RESTRICTED' : isL3 ? 'APPROVAL' : 'ALLOWED'}`
+                    : String(c.authorityLevel);
                 return (
                   <div
                     key={c.id}
                     className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40] space-y-1.5"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-mono font-bold text-white">{c.name}</span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                        className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase shrink-0 ${
                           isL4
                             ? 'bg-red-500/20 text-red-400 border border-red-500/40'
                             : isL3
@@ -1083,13 +1257,13 @@ export default function MobileLandscapeDashboard() {
                             : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                         }`}
                       >
-                        {c.authorityLevel}
+                        {levelBadge}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-400">{c.description}</p>
                     <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-[#1b2a40]">
-                      <span>Category: {c.category}</span>
-                      <span className="text-[#20caff]">Adapter: {c.adapterType}</span>
+                      <span>Category: {c.category || 'general'}</span>
+                      <span className="text-[#20caff]">Target: {c.target || c.adapterType || 'service'}</span>
                     </div>
                   </div>
                 );
@@ -1117,25 +1291,40 @@ export default function MobileLandscapeDashboard() {
                 Authorized Hardware Devices ({devices.length})
               </span>
 
-              {devices.map((d) => (
-                <div
-                  key={d.id}
-                  className="p-3 rounded-lg bg-[#070b12] border border-[#1b2a40] flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <Smartphone size={18} className="text-[#20caff]" />
-                    <div>
-                      <div className="text-xs font-bold text-white">{d.device_name || 'Authorized Device'}</div>
-                      <span className="text-[10px] font-mono text-slate-500">
-                        UUID: {d.device_uuid || d.id} · Type: {d.platform || 'Android'}
-                      </span>
+              {devices.length === 0 ? (
+                <p className="text-xs font-mono text-slate-400">
+                  No enrolled devices returned from Postgres for this account yet.
+                </p>
+              ) : (
+                devices.map((d) => (
+                  <div
+                    key={d.id}
+                    className="p-3 rounded-lg bg-[#070b12] border border-[#1b2a40] flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Smartphone size={18} className="text-[#20caff]" />
+                      <div>
+                        <div className="text-xs font-bold text-white">
+                          {d.name || d.device_name || 'Authorized Device'}
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          ID: {d.id} · Type: {d.type || d.platform || 'android'} · Last seen:{' '}
+                          {d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Never'}
+                        </span>
+                      </div>
                     </div>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                        d.status === 'revoked'
+                          ? 'bg-red-500/10 text-red-400 border border-red-500/30'
+                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                      }`}
+                    >
+                      {d.status || 'online'}
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                    PAIRED
-                  </span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             <div className="p-4 rounded-xl bg-[#0a121e] border border-[#1b2a40] space-y-2">
@@ -1163,32 +1352,109 @@ export default function MobileLandscapeDashboard() {
                 <Key size={16} className="text-[#20caff]" /> External Integrations & API Keys
               </h2>
               <p className="text-xs text-slate-400">
-                Securely managed external provider connectors (masked in client)
+                Live Postgres-backed provider credentials & connectivity verification (masked server-side)
               </p>
             </div>
 
-            <div className="space-y-2.5">
-              {[
-                { name: 'Google Gemini AI', purpose: 'Neural Core & Reasoning', status: 'Active', key: '••••••••••••••••' },
-                { name: 'Supabase Postgres', purpose: 'Database, Auth & Realtime', status: 'Active', key: '••••••••••••••••' },
-                { name: 'Brave Search API', purpose: 'Web Retrieval Adapter', status: 'Configured', key: '••••••••••••••••' },
-                { name: 'Android Device IPC', purpose: 'Floating Overlay Gateway', status: 'Active', key: 'LOCAL_PIPE' },
-              ].map((it) => (
-                <div
-                  key={it.name}
-                  className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40] flex items-center justify-between"
+            {integrationFeedback && (
+              <div className="p-2.5 rounded-lg bg-[#0a121e] border border-[#20caff]/40 text-xs font-mono text-[#20caff]">
+                {integrationFeedback}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleSaveApiKey}
+              className="p-4 rounded-xl bg-[#0a121e] border border-[#1b2a40] space-y-2.5"
+            >
+              <span className="text-xs font-mono font-bold text-white uppercase block">
+                Configure Provider Key
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select
+                  value={newKeyProvider}
+                  onChange={(e) => {
+                    const p = e.target.value as 'gemini' | 'groq' | 'openai' | 'brave';
+                    setNewKeyProvider(p);
+                    setNewKeyModel(
+                      p === 'gemini'
+                        ? 'gemini-3.5-flash'
+                        : p === 'groq'
+                          ? 'openai/gpt-oss-120b'
+                          : p === 'openai'
+                            ? 'gpt-4o-mini'
+                            : ''
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white font-mono outline-none"
                 >
-                  <div>
-                    <div className="text-xs font-bold text-white">{it.name}</div>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {it.purpose} · Key: {it.key}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                    {it.status}
-                  </span>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="groq">Groq</option>
+                  <option value="openai">OpenAI Compatible</option>
+                  <option value="brave">Brave Search</option>
+                </select>
+                <input
+                  type="password"
+                  value={newKeyValue}
+                  onChange={(e) => setNewKeyValue(e.target.value)}
+                  placeholder="Enter API key..."
+                  className="px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white font-mono outline-none focus:border-[#20caff]"
+                />
+                <input
+                  type="text"
+                  value={newKeyModel}
+                  onChange={(e) => setNewKeyModel(e.target.value)}
+                  placeholder="Model ID (optional)"
+                  className="px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white font-mono outline-none focus:border-[#20caff]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!newKeyValue.trim()}
+                className="px-3.5 py-1.5 rounded-lg bg-[#20caff] text-[#03101b] font-bold text-xs font-mono hover:bg-[#38d4ff] disabled:opacity-40"
+              >
+                Save Provider Key
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {apiKeysList.length === 0 ? (
+                <div className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40] text-xs font-mono text-slate-400">
+                  No custom provider keys saved in Postgres yet. Active fallback: {activeProvider.provider || 'None configured'}.
                 </div>
-              ))}
+              ) : (
+                apiKeysList.map((it) => (
+                  <div
+                    key={it.id || it.provider}
+                    className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40] flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-white uppercase">
+                        {it.provider} {it.model_name ? `(${it.model_name})` : ''}
+                      </div>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        Key: {it.maskedKey || '••••••••'} · Status: {it.is_active ? 'Primary Active' : 'Standby'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingProvider === it.provider}
+                        onClick={() => handleTestProvider(it.provider)}
+                        className="px-2.5 py-1 rounded bg-[#20caff]/15 text-[#20caff] border border-[#20caff]/30 text-[10px] font-mono"
+                      >
+                        {testingProvider === it.provider ? 'Testing...' : 'Test'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProvider(it.provider)}
+                        className="px-2.5 py-1 rounded bg-red-500/15 text-red-400 border border-red-500/30 text-[10px] font-mono"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
@@ -1266,6 +1532,23 @@ export default function MobileLandscapeDashboard() {
                 </div>
               </div>
 
+              {/* Companion Scale */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono">
+                  <span className="text-slate-300">Companion 3D Wolf Scale</span>
+                  <span className="text-[#20caff] font-bold">{companionScale.toFixed(2)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.6"
+                  max="1.6"
+                  step="0.05"
+                  value={companionScale}
+                  onChange={(e) => setCompanionScale(parseFloat(e.target.value))}
+                  className="w-full accent-[#20caff]"
+                />
+              </div>
+
               {/* Wake Word */}
               <div className="flex items-center justify-between pt-2 border-t border-[#1b2a40]">
                 <div>
@@ -1280,6 +1563,20 @@ export default function MobileLandscapeDashboard() {
                   onChange={(e) => setWakeWordEnabled(e.target.checked)}
                   className="w-4 h-4 accent-[#20caff]"
                 />
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-[#1b2a40]">
+                <span className="text-[11px] font-mono text-emerald-400">
+                  {preferencesFeedback || ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingPreferences}
+                  onClick={handleSavePreferences}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#20caff] text-[#03101b] font-bold text-xs font-mono hover:bg-[#38d4ff] disabled:opacity-40"
+                >
+                  {savingPreferences ? 'Saving...' : 'Save & Sync Settings'}
+                </button>
               </div>
             </div>
           </div>
@@ -1313,30 +1610,40 @@ export default function MobileLandscapeDashboard() {
               <div className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40]">
                 <span className="text-[10px] font-mono text-slate-500">API Latency</span>
                 <div className="text-lg font-bold text-white">
-                  {systemHealth?.latencyMs ? `${systemHealth.latencyMs}ms` : '18ms'}
+                  {typeof systemHealth?.latencyMs === 'number' ? `${systemHealth.latencyMs}ms` : '--'}
                 </div>
-                <span className="text-[10px] text-emerald-400 font-mono">Normal</span>
+                <span className="text-[10px] text-emerald-400 font-mono">
+                  {systemHealth?.services?.database?.status || 'Pending'}
+                </span>
               </div>
               <div className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40]">
                 <span className="text-[10px] font-mono text-slate-500">Uptime</span>
                 <div className="text-lg font-bold text-white">
-                  {systemHealth?.app?.uptimeSeconds
+                  {typeof systemHealth?.app?.uptimeSeconds === 'number'
                     ? `${Math.floor(systemHealth.app.uptimeSeconds / 60)}m`
-                    : '24h+'}
+                    : '--'}
                 </div>
-                <span className="text-[10px] text-emerald-400 font-mono">100% Online</span>
+                <span className="text-[10px] text-emerald-400 font-mono">
+                  {systemHealth ? 'Verified Live' : 'Polling...'}
+                </span>
               </div>
               <div className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40]">
                 <span className="text-[10px] font-mono text-slate-500">Environment</span>
                 <div className="text-lg font-bold text-white">
-                  {systemHealth?.app?.environment || 'Production'}
+                  {systemHealth?.app?.environment || '--'}
                 </div>
-                <span className="text-[10px] text-slate-400 font-mono">Next.js 15 Turborepo</span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {systemHealth?.app?.platform || 'Next.js'}
+                </span>
               </div>
               <div className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40]">
-                <span className="text-[10px] font-mono text-slate-500">Release Version</span>
-                <div className="text-lg font-bold text-[#20caff]">1.0.0-release</div>
-                <span className="text-[10px] text-slate-400 font-mono">Sprint 10 Master</span>
+                <span className="text-[10px] font-mono text-slate-500">Release Build</span>
+                <div className="text-lg font-bold text-[#20caff]">
+                  {systemHealth?.app?.version || '1.0.0-release'}
+                </div>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {systemHealth?.app?.build || '--'}
+                </span>
               </div>
             </div>
 
@@ -1346,14 +1653,46 @@ export default function MobileLandscapeDashboard() {
                 Core Subsystems Status Matrix
               </span>
               {[
-                { name: 'System 01: Voice & Input Engine', status: 'Online', desc: 'WebSpeech API + Android SpeechRecognizer' },
-                { name: 'System 02: Intelligence Core', status: 'Active', desc: 'Google Gemini 2.0 Flash' },
-                { name: 'System 03: Memory System', status: 'Online', desc: 'Supabase Postgres + Vectors' },
-                { name: 'System 04: Knowledge & RAG', status: 'Online', desc: 'HybridRetriever Keyword + Vector Search' },
-                { name: 'System 05: Capability Fabric', status: 'Active', desc: '19 Built-in Execution Adapters' },
-                { name: 'System 06: Trust & Execution (VTE)', status: 'Enforcing', desc: 'L0-L4 Authority Levels' },
-                { name: 'System 07: Shared Infrastructure', status: 'Online', desc: 'Supabase DB, Auth, Realtime' },
-                { name: 'System 08: Output & 3D Companion', status: 'Online', desc: '178 Animations 3D GLB Wolf Engine' },
+                {
+                  name: 'System 01: Voice & Input Engine',
+                  status: voiceSupported ? 'WebSpeech Ready' : 'Android / Text Ready',
+                  desc: 'Web Speech API + Android SpeechRecognizer + Vosk Offline Wake Word',
+                },
+                {
+                  name: 'System 02: Intelligence Core',
+                  status: systemHealth?.services?.intelligence?.status || 'Unknown',
+                  desc: `${systemHealth?.services?.intelligence?.provider || 'Unconfigured'} · ${systemHealth?.services?.intelligence?.model || '--'}`,
+                },
+                {
+                  name: 'System 03: Memory System',
+                  status: systemHealth?.services?.database?.status || 'Unknown',
+                  desc: `Supabase Postgres + Vectors (${systemHealth?.services?.database?.memoriesIndexed ?? 0} memories)`,
+                },
+                {
+                  name: 'System 04: Knowledge & RAG',
+                  status: systemHealth?.services?.knowledgeRag?.status || 'Unknown',
+                  desc: `${systemHealth?.services?.knowledgeRag?.retriever || 'HybridRetriever'} (${knowledgeDocs.length} docs)`,
+                },
+                {
+                  name: 'System 05: Capability Fabric',
+                  status: `${capabilities.length} Capabilities`,
+                  desc: `${systemHealth?.services?.vte?.registeredCapabilities ?? capabilities.length} Registered Capabilities & Adapters`,
+                },
+                {
+                  name: 'System 06: Trust & Execution (VTE)',
+                  status: systemHealth?.services?.vte?.status || 'Unknown',
+                  desc: `L0-L4 Authority Enforcement · ${pendingApprovals.length} pending`,
+                },
+                {
+                  name: 'System 07: Shared Infrastructure',
+                  status: systemHealth?.services?.gateway?.status || 'Unknown',
+                  desc: `Paired Devices: ${systemHealth?.services?.gateway?.pairedDevices ?? devices.length}`,
+                },
+                {
+                  name: 'System 08: Output & 3D Companion',
+                  status: 'GLB Ready',
+                  desc: 'retargeted_animations.glb (178 Animations, Offline Three.js Engine)',
+                },
               ].map((sys) => (
                 <div
                   key={sys.name}
@@ -1363,7 +1702,7 @@ export default function MobileLandscapeDashboard() {
                     <span className="font-bold text-white">{sys.name}</span>
                     <span className="text-[10px] text-slate-500 block font-mono">{sys.desc}</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 uppercase">
                     {sys.status}
                   </span>
                 </div>

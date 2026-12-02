@@ -1,85 +1,182 @@
-import type { CapabilityAdapter } from './adapter-interface';
-import type { CapabilityId } from '@victor/shared';
+import type { CapabilityAdapter, CapabilityExecutionContext } from './adapter-interface';
+import type { CapabilityId, MemoryCategory, MemoryImportance } from '@victor/shared';
+import { MemoryManager } from '../memory/memory-manager';
+import { ConversationManager } from '../conversation/conversation-manager';
+import { HybridRetriever } from '../memory/hybrid-retriever';
+import { BUILTIN_CAPABILITIES } from './builtin-capabilities';
 import { executeWebSearch } from './adapters/web-search.adapter';
 
+function requireSupabaseContext(context?: CapabilityExecutionContext) {
+  if (!context?.supabase || !context?.ownerId) {
+    throw new Error('Real database session context (supabase + ownerId) is required for this adapter.');
+  }
+  return { supabase: context.supabase, ownerId: context.ownerId };
+}
+
 export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
-  // L0: Read Memories
+  // L0: Read Memories (Real Postgres query via MemoryManager)
   {
     capabilityId: 'vic.memory.read' as CapabilityId,
     version: '1.0.0',
     execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new MemoryManager(supabase, ownerId);
+      const query = typeof params.query === 'string' ? params.query.trim() : '';
+      const category = typeof params.category === 'string' ? (params.category as MemoryCategory) : undefined;
+      const limit = typeof params.limit === 'number' ? params.limit : 10;
+
+      const memories = query
+        ? await manager.retrieve(query, { limit, category })
+        : category
+          ? (await manager.getByCategory(category)).slice(0, limit)
+          : await manager.getRecent(limit);
+
       return {
         data: {
-          category: params.category ?? 'all',
-          query: params.query ?? '',
-          count: 0,
-          memories: [],
+          category: category ?? 'all',
+          query,
+          count: memories.length,
+          memories,
           retrievedAt: new Date().toISOString(),
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'MemoryManager',
         },
       };
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 2 }),
   },
 
-  // L0: Read Conversation History
+  // L0: Read Conversation History (Real Postgres query via ConversationManager)
   {
     capabilityId: 'vic.conversation.read' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new ConversationManager(supabase);
+      const conversationId = typeof params.conversationId === 'string' ? params.conversationId : '';
+
+      if (conversationId) {
+        const page = await manager.getPaginatedMessages(conversationId, ownerId, 20);
+        return {
+          data: {
+            conversationId,
+            messages: page.messages,
+            hasMore: page.hasMore,
+            retrievedAt: new Date().toISOString(),
+          },
+          evidence: {
+            verified: true,
+            verificationLevel: 'deterministic',
+            verifier: 'ConversationManager',
+          },
+        };
+      }
+
+      const conversations = await manager.listConversations(ownerId, 10);
       return {
         data: {
-          conversationId: params.conversationId,
-          messages: [],
+          conversations,
           retrievedAt: new Date().toISOString(),
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'ConversationManager',
         },
       };
     },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 2 }),
   },
 
-  // L0: Check Device Status
+  // L0: Check Device Status (Real Postgres devices lookup)
   {
     capabilityId: 'vic.device.status' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      let query = supabase
+        .from('devices')
+        .select('id, name, type, status, last_seen, enrolled_at')
+        .eq('owner_id', ownerId)
+        .order('last_seen', { ascending: false });
+
+      if (typeof params.deviceId === 'string' && params.deviceId.trim()) {
+        query = query.eq('id', params.deviceId.trim());
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(`Failed to query device status: ${error.message}`);
+      }
+
       return {
         data: {
-          deviceId: params.deviceId ?? 'self',
-          status: 'online',
+          devices: data ?? [],
+          count: (data ?? []).length,
           checkedAt: new Date().toISOString(),
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'DeviceRegistryQuery',
         },
       };
     },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 2 }),
   },
 
-  // L0: List Capabilities
+  // L0: List Capabilities (Real registry discovery)
   {
     capabilityId: 'vic.capability.list' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const category = typeof params.category === 'string' && params.category !== 'all' ? params.category : undefined;
+      const list = context?.registry?.discover
+        ? context.registry.discover(category ? { category } : undefined)
+        : BUILTIN_CAPABILITIES.filter((c) => !category || c.category === category);
+
       return {
         data: {
-          category: params.category ?? 'all',
-          activeOnly: params.activeOnly ?? true,
+          category: category ?? 'all',
+          count: list.length,
+          capabilities: list.map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            authorityLevel: c.authorityLevel,
+            target: c.target,
+            category: c.category,
+          })),
           timestamp: new Date().toISOString(),
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'CapabilityRegistry',
         },
       };
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
   },
 
-  // L1: Draft Message
+  // L1: Draft Message (Explicitly prepares draft only — never claims sent)
   {
     capabilityId: 'vic.message.draft' as CapabilityId,
     version: '1.0.0',
     execute: async (params) => {
+      const recipient = String(params.recipient ?? '').trim();
+      const text = String(params.text ?? '').trim();
+      if (!recipient && !text) {
+        throw new Error('Draft message requires recipient or text.');
+      }
       return {
         data: {
-          draftId: `draft-msg-${Date.now()}`,
-          recipient: params.recipient,
-          text: params.text,
+          recipient,
+          text,
           staged: true,
+          sent: false,
           createdAt: new Date().toISOString(),
         },
       };
@@ -92,10 +189,15 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     capabilityId: 'vic.search.prepare' as CapabilityId,
     version: '1.0.0',
     execute: async (params) => {
+      const rawQuery = String(params.query ?? '').trim();
+      if (!rawQuery) {
+        throw new Error('Search query cannot be empty.');
+      }
       return {
         data: {
-          rawQuery: params.query,
-          refinedQuery: String(params.query || '').trim(),
+          rawQuery,
+          refinedQuery: rawQuery,
+          keywords: HybridRetriever.extractKeywords(rawQuery),
           preparedAt: new Date().toISOString(),
         },
       };
@@ -103,101 +205,145 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
   },
 
-  // L1: Plan Task
+  // L1: Plan Task (Persists real task row in Supabase when DB session provided)
   {
     capabilityId: 'vic.task.plan' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const goal = String(params.goal ?? '').trim();
+      if (!goal) {
+        throw new Error('Task goal cannot be empty.');
+      }
+      const { data, error } = await supabase
+        .from('tasks')
+        .insert({
+          owner_id: ownerId,
+          description: goal,
+          state: 'planned',
+        })
+        .select('id, description, state, created_at')
+        .single();
+
+      if (error || !data) {
+        throw new Error(`Failed to persist task plan: ${error?.message ?? 'Unknown DB error'}`);
+      }
+
       return {
         data: {
-          planId: `plan-${Date.now()}`,
-          goal: params.goal,
-          steps: [],
+          taskId: data.id,
+          goal: data.description,
+          state: data.state,
           staged: true,
-          createdAt: new Date().toISOString(),
+          executed: false,
+          createdAt: data.created_at,
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'SupabaseTasks',
         },
       };
     },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 3 }),
   },
 
-  // L2: Write Memory
+  // L2: Write Memory (Real Postgres write via MemoryManager)
   {
     capabilityId: 'vic.memory.write' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new MemoryManager(supabase, ownerId);
+      const content = String(params.content ?? '').trim();
+      const category = (params.category as MemoryCategory) ?? 'fact';
+      const importance = (params.importance as MemoryImportance) ?? 'medium';
+
+      const saved = await manager.save(content, category, importance, {
+        source: 'capability_adapter',
+        provenance: 'user_stated',
+      });
+
       return {
-        data: {
-          memoryId: `mem-${Date.now()}`,
-          content: params.content,
-          category: params.category ?? 'general',
-          savedAt: new Date().toISOString(),
+        data: saved,
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'MemoryManager',
         },
       };
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
   },
 
-  // L2: Delete Memory
+  // L2: Delete Memory (Real Postgres delete via MemoryManager)
   {
     capabilityId: 'vic.memory.delete' as CapabilityId,
     version: '1.0.0',
-    execute: async (params) => {
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new MemoryManager(supabase, ownerId);
+      const memoryId = String(params.memoryId ?? params.id ?? '').trim();
+      if (!memoryId) {
+        throw new Error('memoryId is required.');
+      }
+      await manager.delete(memoryId);
       return {
         data: {
-          memoryId: params.memoryId,
+          memoryId,
           deleted: true,
           deletedAt: new Date().toISOString(),
         },
-      };
-    },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
-  },
-
-  // L2: Create Conversation
-  {
-    capabilityId: 'vic.conversation.create' as CapabilityId,
-    version: '1.0.0',
-    execute: async (params) => {
-      return {
-        data: {
-          conversationId: `conv-${Date.now()}`,
-          title: params.title ?? 'New Conversation',
-          createdAt: new Date().toISOString(),
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'MemoryManager',
         },
       };
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
   },
 
-  // L2: Web Search
+  // L2: Create Conversation (Real Postgres create via ConversationManager)
+  {
+    capabilityId: 'vic.conversation.create' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new ConversationManager(supabase);
+      const title = typeof params.title === 'string' && params.title.trim() ? params.title.trim() : 'New Directive';
+      const conv = await manager.createConversation(ownerId, undefined, title);
+      return {
+        data: conv,
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'ConversationManager',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
+  },
+
+  // L2: Web Search (Real Brave / DuckDuckGo / RSS search)
   {
     capabilityId: 'vic.web.search' as CapabilityId,
     version: '1.0.0',
     execute: async (params, context) => {
       const query = String(params.query || '');
       const searchResult = await executeWebSearch(query, { timeoutMs: context?.timeoutMs });
+      if (searchResult.error) {
+        throw new Error(`Web search failed for query "${query}"`);
+      }
       return {
         data: searchResult,
-      };
-    },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 100 }),
-  },
-
-  // L3: Send Message (requires explicit approval token)
-  {
-    capabilityId: 'vic.message.send' as CapabilityId,
-    version: '1.0.0',
-    execute: async (params) => {
-      return {
-        data: {
-          deliveryStatus: 'queued',
-          recipient: params.recipient,
-          messageId: `msg-${Date.now()}`,
-          sentAt: new Date().toISOString(),
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: `web-search.${searchResult.source}`,
         },
       };
     },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 10 }),
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 100 }),
   },
 ];

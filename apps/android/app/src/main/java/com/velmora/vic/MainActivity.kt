@@ -7,37 +7,82 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.velmora.vic.assistant.AssistantInvocationRouter
 import com.velmora.vic.device.DeviceManager
 import com.velmora.vic.navigation.VicNavGraph
 import com.velmora.vic.overlay.VictorOverlayService
+import com.velmora.vic.proactive.VictorProactiveReceiver
 import com.velmora.vic.ui.theme.VictorTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val deviceManager by lazy { DeviceManager(this) }
+    private var requestedRoute by mutableStateOf<String?>(null)
+    private var assistQuery by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Automatically launch persistent companion overlay when permitted
-        if (Settings.canDrawOverlays(this)) {
-            val overlayIntent = Intent(this, VictorOverlayService::class.java)
+        handleLaunchIntent(intent)
+
+        // Only auto-start persistent floating companion if already authenticated and permitted
+        if (AssistantInvocationRouter.isAuthenticatedFast(this) && Settings.canDrawOverlays(this)) {
+            startVictorOverlaySafely()
+        }
+
+        // Schedule proactive autonomous check-ins
+        VictorProactiveReceiver.scheduleBriefings(this)
+
+        setContent {
+            VictorTheme {
+                VicNavGraph(
+                    requestedRoute = requestedRoute,
+                    initialAssistQuery = assistQuery,
+                    onConsumeLaunchIntent = {
+                        requestedRoute = null
+                        assistQuery = null
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent == null) return
+        val route = launchIntent.getStringExtra(AssistantInvocationRouter.EXTRA_ROUTE)
+        val query = launchIntent.getStringExtra(AssistantInvocationRouter.EXTRA_ASSIST_QUERY)
+        if (!route.isNullOrBlank()) {
+            requestedRoute = route
+        }
+        if (!query.isNullOrBlank()) {
+            assistQuery = query
+        }
+    }
+
+    private fun startVictorOverlaySafely() {
+        val overlayIntent = Intent(this, VictorOverlayService::class.java).apply {
+            action = VictorOverlayService.ACTION_START
+        }
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(overlayIntent)
             } else {
                 startService(overlayIntent)
             }
-        }
-
-        setContent {
-            VictorTheme {
-                VicNavGraph()
-            }
-        }
+        } catch (_: Exception) {}
     }
 
     override fun onStart() {

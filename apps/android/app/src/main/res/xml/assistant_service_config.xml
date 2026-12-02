@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.velmora.vic.assistant.VictorVoiceInteractionSessionService"
+    android:recognitionService="com.velmora.vic.assistant.VictorRecognitionService"
+    android:settingsActivity="com.velmora.vic.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
+    android:supportsLocalInteraction="true" />

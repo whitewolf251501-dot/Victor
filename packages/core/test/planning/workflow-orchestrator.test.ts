@@ -91,7 +91,15 @@ describe('System 4: WorkflowOrchestrator Specification Suite', () => {
     const engine = new AuthorityEngine(registry);
 
     const orchestrator = new WorkflowOrchestrator(engine, async (step) => {
-      return { data: { success: true, stepName: step.name } };
+      return {
+        data: { success: true, stepName: step.name },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'test-harness',
+          receipt: { stepName: step.name },
+        },
+      };
     });
 
     const planner = new TaskPlanner(registry);

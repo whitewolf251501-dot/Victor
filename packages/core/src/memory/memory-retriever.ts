@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Memory, MemoryImportance } from '@victor/shared';
+import { HybridRetriever } from './hybrid-retriever';
 
 const IMPORTANCE_WEIGHTS: Record<MemoryImportance, number> = {
   critical: 4,
@@ -59,13 +60,23 @@ export async function retrieveRelevantMemories(
   supabase: SupabaseClient,
   ownerId: string,
   query: string,
-  limit: number = 10
+  limit: number = 10,
+  queryEmbedding?: number[]
 ): Promise<Memory[]> {
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('memories')
-      .select('id, owner_id, category, content, importance, provenance, confidence, source, source_ref, embedding_model, embedding_version, created_at, updated_at')
+      .select('id, owner_id, category, content, importance, provenance, confidence, source, source_ref, embedding, embedding_model, embedding_version, created_at, updated_at')
       .eq('owner_id', ownerId);
+
+    if (error && error.message?.toLowerCase().includes('embedding')) {
+      const fallback = await supabase
+        .from('memories')
+        .select('id, owner_id, category, content, importance, provenance, confidence, source, source_ref, embedding_model, embedding_version, created_at, updated_at')
+        .eq('owner_id', ownerId);
+      data = fallback.data as any;
+      error = fallback.error;
+    }
 
     if (error || !data) {
       return [];
@@ -73,7 +84,7 @@ export async function retrieveRelevantMemories(
 
     const queryTokens = extractKeywords(query);
 
-    const scored = data.map((item) => {
+    const scored = (data as any[]).map((item) => {
       const memory: Memory = {
         id: item.id,
         ownerId: item.owner_id,
@@ -95,25 +106,26 @@ export async function retrieveRelevantMemories(
       const normalizedImportance = importanceWeight / 4;
       const recencyScore = calculateRecencyScore(memory.createdAt);
 
-      // Weighted score: 50% keyword match, 30% importance, 20% recency
-      // If there are no query keywords, rank primarily by importance and recency
-      const combinedScore =
-        queryTokens.length > 0
+      const storedVec = HybridRetriever.parseEmbedding(item.embedding);
+      const hasVec = Boolean(queryEmbedding && queryEmbedding.length > 0 && storedVec && storedVec.length === queryEmbedding.length);
+      const vecScore = hasVec ? Math.max(0, HybridRetriever.cosineSimilarity(queryEmbedding!, storedVec!)) : 0;
+
+      // Weighted score: hybrid semantic+keyword+importance+recency when vectors exist
+      const combinedScore = hasVec
+        ? keywordScore * 0.3 + vecScore * 0.4 + normalizedImportance * 0.18 + recencyScore * 0.12
+        : queryTokens.length > 0
           ? keywordScore * 0.5 + normalizedImportance * 0.3 + recencyScore * 0.2
           : normalizedImportance * 0.6 + recencyScore * 0.4;
 
-      return { memory, combinedScore, keywordScore };
+      return { memory, combinedScore, keywordScore, vecScore };
     });
 
-    // If query had tokens, prioritize memories with at least some keyword overlap
     const filtered =
       queryTokens.length > 0
-        ? scored.filter((item) => item.keywordScore > 0)
+        ? scored.filter((item) => item.keywordScore > 0 || item.vecScore >= 0.45)
         : scored;
 
-    // Fall back to all scored memories if no direct keyword match exists
     const candidates = filtered.length > 0 ? filtered : scored;
-
     candidates.sort((a, b) => b.combinedScore - a.combinedScore);
 
     return candidates.slice(0, limit).map((c) => c.memory);
