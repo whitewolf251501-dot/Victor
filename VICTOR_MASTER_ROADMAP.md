@@ -10,7 +10,7 @@
 ## Current Position
 
 - **Active Phase:** `PHASE 1 — DAILY BRAIN`
-- **Next Eligible Mission:** `M1.1` (AI gateway reliability) + parallel `CS.01` (Configuration architecture)
+- **Next Eligible Mission:** `M1.2` / `M1.3` / `M1.5` (Conversation UI, SSE streaming consumption, Conversation history drawer & search) + parallel `CS.01` / `CS.02`
 - **Phase 0 Exit Summary:** Core stabilization complete across code & builds; `M0.2` physical device deployment remains `BLOCKED` externally (`0` attached ADB devices). Per Section 11 Blocker Handling, Phase 1 advances while preserving the hardware verification gate.
 
 ---
@@ -34,8 +34,8 @@
 
 | ID | Mission | Status | Notes |
 |---|---|---|---|
-| **M1.1** | AI gateway reliability | **IN PROGRESS** | Next eligible mission: harden `/api/victor/chat` + `gateway-core.ts` error handling, CORS, provider health/fallback, and live integration tests. |
-| **M1.2** | Natural conversation interface | **PARTIALLY IMPLEMENTED** (`ChatScreen.kt`, `/chat` exist; web `/chat` missing approvals & drawer) | — |
+| **M1.1** | AI gateway reliability | **COMPLETE** | Multi-tier `fallbacks` chain + stream timeout failover in `ModelRouter`, multimodal `Message.imageAttachment` streaming in `GeminiProvider`, shared CORS + metrics + sanitized errors on `/api/victor/chat`, `164/164` core + `3/3` web tests PASS. Report: [MISSION_M1_1_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_1_REPORT.md) |
+| **M1.2** | Natural conversation interface | **IN PROGRESS** | Next: Wire VTE L3 Approve/Deny cards, retry, and history UI in web `/chat`. |
 | **M1.3** | Streaming AI responses | **PARTIALLY IMPLEMENTED** (backend SSE exists; web & Android clients do not consume SSE; multimodal stream gap) | — |
 | **M1.4** | Persistent conversation storage | **BUILDABLE BUT UNVERIFIED** | — |
 | **M1.5** | Conversation history and search | **PARTIALLY IMPLEMENTED** (web `/chat` `History ☰` drawer not rendered; no search endpoint) | — |

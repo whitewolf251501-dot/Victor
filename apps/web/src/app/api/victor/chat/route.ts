@@ -18,8 +18,14 @@ import {
   resolveModelRouter,
   assembleIntelligenceContext,
   persistMessageSafe,
+  GATEWAY_CORS_HEADERS,
 } from '@/lib/victor/gateway-core';
+import { ModelRouterError } from '@victor/core';
 import type { Message, MessageId, DeviceId, IdentityContext, OwnerId, ExecutionId, CapabilityId } from '@victor/shared';
+
+export async function OPTIONS() {
+  return NextResponse.json({ status: 'ok' }, { headers: GATEWAY_CORS_HEADERS });
+}
 
 export interface ChatRequestBody {
   message?: string;
@@ -358,7 +364,7 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json(
         { error: 'Unauthorized: Valid session required to interact with Victor Noctis.' },
-        { status: 401 }
+        { status: 401, headers: GATEWAY_CORS_HEADERS }
       );
     }
 
@@ -369,7 +375,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: 'Invalid payload: JSON body required.' },
-        { status: 400 }
+        { status: 400, headers: GATEWAY_CORS_HEADERS }
       );
     }
 
@@ -390,7 +396,7 @@ export async function POST(request: NextRequest) {
     if (!message || message.trim().length === 0) {
       return NextResponse.json(
         { error: 'Invalid directive: Message text cannot be empty.' },
-        { status: 400 }
+        { status: 400, headers: GATEWAY_CORS_HEADERS }
       );
     }
 
@@ -457,6 +463,7 @@ export async function POST(request: NextRequest) {
 
     let victorResponse: string = '';
     let approvalToken: string | undefined;
+    let responseMetrics: { provider?: string; model?: string; fallbackUsed?: boolean; latencyMs?: number } | undefined;
     let pendingAction:
       | {
           token: string;
@@ -792,16 +799,23 @@ export async function POST(request: NextRequest) {
               deviceId: resolvedDeviceId,
             });
 
+            const streamStart = Date.now();
             const encoder = new TextEncoder();
             const streamBody = new ReadableStream({
               async start(controller) {
                 let fullReply = '';
+                let streamModel: string | undefined;
+                let streamProvider: string | undefined;
+                let streamFallbackUsed = false;
                 try {
-                  for await (const { chunk } of modelRouter.streamResponse(
+                  for await (const { chunk, fallbackUsed, model, provider } of modelRouter.streamResponse(
                     assembled.messages,
                     assembled.systemPrompt
                   )) {
                     fullReply += chunk;
+                    if (model) streamModel = model;
+                    if (provider) streamProvider = provider;
+                    if (fallbackUsed) streamFallbackUsed = true;
                     controller.enqueue(
                       encoder.encode(`data: ${JSON.stringify({ chunk })}\n\n`)
                     );
@@ -828,14 +842,26 @@ export async function POST(request: NextRequest) {
                         messageId: savedAssistant.id,
                         memoriesCount: assembled.memoriesCount,
                         knowledgeCount: assembled.knowledgeCount,
+                        metrics: {
+                          provider: streamProvider,
+                          model: streamModel,
+                          fallbackUsed: streamFallbackUsed,
+                          latencyMs: Date.now() - streamStart,
+                        },
                       })}\n\n`
                     )
                   );
                 } catch (streamErr: unknown) {
-                  const msg =
+                  const rawMsg =
                     streamErr instanceof Error ? streamErr.message : 'Streaming failure';
+                  const msg = ModelRouterError.sanitizeMessage(rawMsg);
                   controller.enqueue(
-                    encoder.encode(`data: ${JSON.stringify({ error: msg })}\n\n`)
+                    encoder.encode(
+                      `data: ${JSON.stringify({
+                        error: msg,
+                        requiresSetup: msg.includes('MISSING_API_KEY') || msg.includes('not configured'),
+                      })}\n\n`
+                    )
                   );
                 } finally {
                   controller.close();
@@ -848,6 +874,7 @@ export async function POST(request: NextRequest) {
                 'Content-Type': 'text/event-stream; charset=utf-8',
                 'Cache-Control': 'no-cache, no-transform',
                 Connection: 'keep-alive',
+                ...GATEWAY_CORS_HEADERS,
               },
             });
           }
@@ -857,6 +884,7 @@ export async function POST(request: NextRequest) {
               assembled.messages,
               assembled.systemPrompt
             );
+            responseMetrics = routed.metrics;
             const rawModelResponse = routed.content;
 
             // Also inspect model's planned response for action intent
@@ -904,22 +932,26 @@ export async function POST(request: NextRequest) {
               victorResponse = rawModelResponse;
             }
           } catch (genError: unknown) {
-            const errorMsg =
+            const rawMsg =
               genError instanceof Error ? genError.message : 'Model generation failure';
+            const errorMsg = ModelRouterError.sanitizeMessage(rawMsg);
             if (errorMsg.includes('MISSING_API_KEY') || errorMsg.includes('not configured')) {
-              return NextResponse.json({
-                response:
-                  'Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.',
-                requiresSetup: true,
-                conversationId: conversation.id,
-              });
+              return NextResponse.json(
+                {
+                  response:
+                    'Hey boss — I need an AI key to think. Head to Settings → Integrations and drop one in.',
+                  requiresSetup: true,
+                  conversationId: conversation.id,
+                },
+                { headers: GATEWAY_CORS_HEADERS }
+              );
             }
             return NextResponse.json(
               {
                 error: `[Victor Intelligence Error] Core model failed: ${errorMsg}`,
                 conversationId: conversation.id,
               },
-              { status: 502 }
+              { status: 502, headers: GATEWAY_CORS_HEADERS }
             );
           }
         }
@@ -980,19 +1012,23 @@ export async function POST(request: NextRequest) {
       })();
     }
 
-    return NextResponse.json({
-      response: victorResponse,
-      conversationId: conversation.id,
-      messageId: assistantMsg.id,
-      approvalToken,
-      pendingAction,
-      action: actionPayload,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Internal Server Error';
     return NextResponse.json(
-      { error: `[Victor Internal Error] ${message}` },
-      { status: 500 }
+      {
+        response: victorResponse,
+        conversationId: conversation.id,
+        messageId: assistantMsg.id,
+        approvalToken,
+        pendingAction,
+        action: actionPayload,
+        metrics: responseMetrics,
+      },
+      { headers: GATEWAY_CORS_HEADERS }
+    );
+  } catch (err: unknown) {
+    const rawMsg = err instanceof Error ? err.message : 'Internal Server Error';
+    return NextResponse.json(
+      { error: `[Victor Internal Error] ${ModelRouterError.sanitizeMessage(rawMsg)}` },
+      { status: 500, headers: GATEWAY_CORS_HEADERS }
     );
   }
 }

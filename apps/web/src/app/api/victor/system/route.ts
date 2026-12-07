@@ -54,9 +54,18 @@ export async function GET(request: NextRequest) {
     dbStatus = 'offline';
   }
 
-  const hasProvider = Boolean(activeProviderName || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY);
+  const hasProvider = Boolean(
+    activeProviderName || process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY
+  );
   const resolvedProvider =
-    activeProviderName || (process.env.GEMINI_API_KEY ? 'Google Gemini' : process.env.GROQ_API_KEY ? 'Groq' : 'Unconfigured');
+    activeProviderName ||
+    (process.env.GEMINI_API_KEY
+      ? 'Google Gemini'
+      : process.env.GROQ_API_KEY
+      ? 'Groq'
+      : process.env.OPENAI_API_KEY
+      ? 'OpenAI'
+      : 'Unconfigured');
 
   // Registry count
   const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);

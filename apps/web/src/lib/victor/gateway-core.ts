@@ -170,9 +170,22 @@ export async function resolveModelRouter(
 
   return new ModelRouter({
     primary: providers[0],
-    fallback: providers[1],
+    fallbacks: providers.slice(1),
     timeoutMs: 20000,
   });
+}
+
+export const GATEWAY_CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+export function applyCorsHeaders(headers: Headers): Headers {
+  for (const [k, v] of Object.entries(GATEWAY_CORS_HEADERS)) {
+    headers.set(k, v);
+  }
+  return headers;
 }
 
 export async function assembleIntelligenceContext(params: {

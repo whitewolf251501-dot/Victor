@@ -1,5 +1,5 @@
 import { GoogleGenerativeAI, type Content, type Part } from '@google/generative-ai';
-import type { Message } from '@victor/shared';
+import type { ImageAttachment, Message } from '@victor/shared';
 import type { ModelProvider } from './provider.interface';
 
 export class GeminiProviderError extends Error {
@@ -90,19 +90,28 @@ export class GeminiProvider implements ModelProvider {
     }
   }
 
-  private formatMessages(
+  public buildContents(
     messages: Message[],
-    imageAttachment?: { mimeType: string; base64Data: string }
+    imageAttachment?: ImageAttachment
   ): Content[] {
     const filtered = messages.filter((m) => m.role !== 'system');
+    let lastUserIdx = -1;
+    for (let i = filtered.length - 1; i >= 0; i--) {
+      if (filtered[i].role === 'user') {
+        lastUserIdx = i;
+        break;
+      }
+    }
+
     return filtered.map((m, idx) => {
       const parts: Part[] = [{ text: m.content }];
-      const isLastUser = idx === filtered.length - 1 && m.role === 'user';
-      if (isLastUser && imageAttachment?.base64Data) {
+      const resolvedAttachment =
+        idx === lastUserIdx ? (imageAttachment ?? m.imageAttachment) : m.imageAttachment;
+      if (resolvedAttachment?.base64Data) {
         parts.push({
           inlineData: {
-            mimeType: imageAttachment.mimeType || 'image/jpeg',
-            data: imageAttachment.base64Data,
+            mimeType: resolvedAttachment.mimeType || 'image/jpeg',
+            data: resolvedAttachment.base64Data,
           },
         });
       }
@@ -116,7 +125,7 @@ export class GeminiProvider implements ModelProvider {
   public async generateResponse(
     messages: Message[],
     systemPrompt: string,
-    imageAttachment?: { mimeType: string; base64Data: string }
+    imageAttachment?: ImageAttachment
   ): Promise<string> {
     try {
       const client = this.getClient();
@@ -125,7 +134,7 @@ export class GeminiProvider implements ModelProvider {
         systemInstruction: systemPrompt,
       });
 
-      const contents = this.formatMessages(messages, imageAttachment);
+      const contents = this.buildContents(messages, imageAttachment);
       const result = await model.generateContent({ contents });
       const response = await result.response;
       return response.text();
@@ -144,7 +153,8 @@ export class GeminiProvider implements ModelProvider {
 
   public async *streamResponse(
     messages: Message[],
-    systemPrompt: string
+    systemPrompt: string,
+    imageAttachment?: ImageAttachment
   ): AsyncGenerator<string> {
     try {
       const client = this.getClient();
@@ -153,7 +163,7 @@ export class GeminiProvider implements ModelProvider {
         systemInstruction: systemPrompt,
       });
 
-      const contents = this.formatMessages(messages);
+      const contents = this.buildContents(messages, imageAttachment);
       const result = await model.generateContentStream({ contents });
 
       for await (const chunk of result.stream) {

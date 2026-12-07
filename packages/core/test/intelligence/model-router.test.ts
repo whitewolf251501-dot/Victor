@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ModelRouter, ModelRouterError } from '../../src/model/model-router';
+import { GeminiProvider } from '../../src/model/gemini.provider';
 import { DeterministicProvider } from '../../src/model/deterministic-provider';
 import type { ModelProvider } from '../../src/model/provider.interface';
 import type { Message, MessageId, ConversationId, DeviceId } from '@victor/shared';
@@ -169,5 +170,125 @@ describe('System 1: ModelRouter Specification Suite', () => {
     assert.ok(chunks.length > 0);
     assert.equal(chunks.join(''), 'Streaming fallback test words');
     assert.equal(sawFallback, true);
+  });
+
+  it('supports ordered multi-provider fallbacks beyond primary + single fallback', async () => {
+    const primary = new FlakyProvider(true);
+    const second = new FlakyProvider(true);
+    const third = new DeterministicProvider({
+      modelName: 'tier-3-backup',
+      defaultResponse: 'Third tier saved the day',
+    });
+
+    const router = new ModelRouter({
+      primary,
+      fallbacks: [second, third],
+      timeoutMs: 1000,
+    });
+
+    const result = await router.generateResponse([createDummyMessage('Check 3rd tier')], 'Sys');
+    assert.equal(result.content, 'Third tier saved the day');
+    assert.equal(result.metrics.model, 'tier-3-backup');
+    assert.equal(result.metrics.fallbackUsed, true);
+
+    const health = await router.getHealthSummary();
+    assert.equal(health.length, 3);
+    assert.equal(health[0].role, 'primary');
+    assert.equal(health[2].model, 'tier-3-backup');
+    assert.equal(health[2].available, true);
+  });
+
+  it('fails over cleanly when stream times out waiting for the first chunk', async () => {
+    const slowStreamPrimary: ModelProvider = {
+      getModelName: () => 'hung-stream',
+      isAvailable: async () => true,
+      generateResponse: async () => 'unused',
+      async *streamResponse() {
+        await new Promise((r) => setTimeout(r, 200));
+        yield 'Too late';
+      },
+    };
+    const fastFallback = new DeterministicProvider({
+      modelName: 'fast-stream-fallback',
+      defaultResponse: 'Recovered stream quickly',
+    });
+
+    const router = new ModelRouter({
+      primary: slowStreamPrimary,
+      fallbacks: [fastFallback],
+      timeoutMs: 40,
+    });
+
+    const chunks: string[] = [];
+    let usedFallback = false;
+    for await (const item of router.streamResponse([createDummyMessage('Stream timeout check')], 'Sys')) {
+      chunks.push(item.chunk);
+      if (item.fallbackUsed) usedFallback = true;
+    }
+
+    assert.equal(chunks.join(''), 'Recovered stream quickly');
+    assert.equal(usedFallback, true);
+  });
+
+  it('throws STREAM_INTERRUPTED instead of splicing providers when mid-stream fails', async () => {
+    const midFailPrimary: ModelProvider = {
+      getModelName: () => 'mid-fail-stream',
+      isAvailable: async () => true,
+      generateResponse: async () => 'unused',
+      async *streamResponse() {
+        yield 'Partial ';
+        throw new Error('Connection reset');
+      },
+    };
+    const fallback = new DeterministicProvider({
+      modelName: 'unused-fallback',
+      defaultResponse: 'Should not splice',
+    });
+
+    const router = new ModelRouter({
+      primary: midFailPrimary,
+      fallbacks: [fallback],
+      timeoutMs: 500,
+    });
+
+    const seen: string[] = [];
+    await assert.rejects(
+      async () => {
+        for await (const item of router.streamResponse([createDummyMessage('Partial test')], 'Sys')) {
+          seen.push(item.chunk);
+        }
+      },
+      (err: unknown) => err instanceof ModelRouterError && err.code === 'STREAM_INTERRUPTED'
+    );
+    assert.deepEqual(seen, ['Partial ']);
+  });
+
+  it('sanitizes secret patterns inside ModelRouterError messages', () => {
+    const msg = ModelRouterError.sanitizeMessage(
+      'Failed with AIzaSyDummyKeyValue12345678901234567890 and Bearer abcdefghijklmnopqrstuvwxyz1234'
+    );
+    assert.ok(!msg.includes('AIzaSy'));
+    assert.ok(!msg.includes('abcdefghijklmnopqrstuvwxyz'));
+    assert.ok(msg.includes('[REDACTED_API_KEY]'));
+  });
+
+  it('GeminiProvider.buildContents embeds multimodal imageAttachment from Message for streaming and non-streaming', () => {
+    const gemini = new GeminiProvider({ apiKey: 'test-placeholder-key', modelName: 'gemini-3.5-flash' });
+    const msg: Message = {
+      ...createDummyMessage('Describe this screen'),
+      imageAttachment: {
+        mimeType: 'image/png',
+        base64Data: 'iVBORw0KGgoAAAANSUhEUg==',
+      },
+    };
+    const contents = gemini.buildContents([msg]);
+    assert.equal(contents.length, 1);
+    assert.equal(contents[0].parts.length, 2);
+    assert.deepEqual(contents[0].parts[1], {
+      inlineData: {
+        mimeType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUg==',
+      },
+    });
   });
 });

@@ -6,6 +6,11 @@ export type ConversationSummaryId = Brand<string, 'ConversationSummaryId'>;
 
 export type MessageRole = 'user' | 'assistant' | 'system';
 
+export interface ImageAttachment {
+  mimeType: string;
+  base64Data: string;
+}
+
 export interface Message {
   id: MessageId;
   conversationId: ConversationId;
@@ -13,6 +18,7 @@ export interface Message {
   content: string;
   deviceId: DeviceId;
   sequenceNumber?: number;
+  imageAttachment?: ImageAttachment;
   createdAt: string;
 }
 
