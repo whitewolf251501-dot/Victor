@@ -56,6 +56,47 @@ export async function GET(
   }
 }
 
+export async function PATCH(
+  request: NextRequest,
+  context: RouteContext
+) {
+  try {
+    const { id: conversationId } = await context.params;
+    const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
+
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as { title?: string };
+    const title = body.title?.trim();
+    if (!title) {
+      return NextResponse.json({ error: 'Title cannot be empty.' }, { status: 400 });
+    }
+
+    const { data, error } = await supabase
+      .from('conversations')
+      .update({ title: title.slice(0, 120), updated_at: new Date().toISOString() })
+      .eq('id', conversationId)
+      .eq('owner_id', user.id)
+      .select('id, owner_id, device_id, title, created_at, updated_at')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (!data) {
+      return NextResponse.json({ error: 'Conversation not found or unauthorized.' }, { status: 404 });
+    }
+
+    return NextResponse.json({ conversation: data });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Internal Server Error';
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}
+
 export async function DELETE(
   request: NextRequest,
   context: RouteContext

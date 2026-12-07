@@ -34,8 +34,20 @@ data class ChatRequestBody(
     val message: String,
     val conversationId: String? = null,
     val deviceType: String = "android",
+    val stream: Boolean = false,
     val screenImageBase64: String? = null,
     val approvalAction: ApprovalDecisionBody? = null
+)
+
+@Serializable
+data class StreamEventPayload(
+    val chunk: String? = null,
+    val done: Boolean = false,
+    val response: String? = null,
+    val conversationId: String? = null,
+    val messageId: String? = null,
+    val error: String? = null,
+    val requiresSetup: Boolean? = null
 )
 
 @Serializable

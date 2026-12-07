@@ -14,6 +14,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -24,6 +25,25 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+
+object SseStreamParser {
+    private val lenientJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    fun parseLine(line: String): StreamEventPayload? {
+        val trimmed = line.trim()
+        if (!trimmed.startsWith("data:")) return null
+        val payload = trimmed.removePrefix("data:").trim()
+        if (payload.isBlank() || payload == "[DONE]") return null
+        return try {
+            lenientJson.decodeFromString<StreamEventPayload>(payload)
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
 
 @Serializable
 data class ConversationsEnvelope(
@@ -126,40 +146,50 @@ class ChatRepository(private val context: Context) {
         }
     }
 
+    private suspend fun prepareMessageRequest(
+        message: String,
+        conversationId: String?,
+        stream: Boolean
+    ): ChatRequestBody {
+        if (!com.velmora.vic.settings.ModelConfigManager.isGroqSyncedToBackend(context)) {
+            val localGroq = com.velmora.vic.settings.ModelConfigManager.getGroqApiKey(context)
+            if (localGroq.isNotBlank()) {
+                syncGroqKeyToBackend(localGroq)
+            }
+        }
+        val contextPrompt = com.velmora.vic.core.VictorContextStore.getCurrentContextPrompt()
+        val customPersonality = com.velmora.vic.settings.PersonalityConfigManager.getCustomPrompt(context)
+        val prefixPrompt = listOfNotNull(
+            contextPrompt?.takeIf { it.isNotBlank() },
+            customPersonality.takeIf { it.isNotBlank() }?.let { "[User Personality Directive: $it]" }
+        ).joinToString("\n")
+
+        val finalMessage = if (prefixPrompt.isNotBlank()) {
+            "$prefixPrompt\n$message"
+        } else {
+            message
+        }
+
+        val pendingScreenshot = com.velmora.vic.core.VictorContextStore.consumePendingScreenshot()
+        return ChatRequestBody(
+            message = finalMessage,
+            conversationId = conversationId,
+            deviceType = "android",
+            stream = stream,
+            screenImageBase64 = pendingScreenshot
+        )
+    }
+
     suspend fun sendMessage(message: String, conversationId: String?): Result<ChatResponsePayload> = withContext(Dispatchers.IO) {
         try {
-            if (!com.velmora.vic.settings.ModelConfigManager.isGroqSyncedToBackend(context)) {
-                val localGroq = com.velmora.vic.settings.ModelConfigManager.getGroqApiKey(context)
-                if (localGroq.isNotBlank()) {
-                    syncGroqKeyToBackend(localGroq)
-                }
-            }
-            val contextPrompt = com.velmora.vic.core.VictorContextStore.getCurrentContextPrompt()
-            val customPersonality = com.velmora.vic.settings.PersonalityConfigManager.getCustomPrompt(context)
-            val prefixPrompt = listOfNotNull(
-                contextPrompt?.takeIf { it.isNotBlank() },
-                customPersonality.takeIf { it.isNotBlank() }?.let { "[User Personality Directive: $it]" }
-            ).joinToString("\n")
-
-            val finalMessage = if (prefixPrompt.isNotBlank()) {
-                "$prefixPrompt\n$message"
-            } else {
-                message
-            }
-
-            val pendingScreenshot = com.velmora.vic.core.VictorContextStore.consumePendingScreenshot()
+            val reqBody = prepareMessageRequest(message, conversationId, stream = false)
             val baseUrl = VicConfig.getEffectiveWebApiUrl(context)
             val url = "$baseUrl/api/victor/chat"
             val response: HttpResponse = executeWithAuthRetry { token ->
                 httpClient.post(url) {
                     contentType(ContentType.Application.Json)
                     header(HttpHeaders.Authorization, "Bearer $token")
-                    setBody(ChatRequestBody(
-                        message = finalMessage,
-                        conversationId = conversationId,
-                        deviceType = "android",
-                        screenImageBase64 = pendingScreenshot
-                    ))
+                    setBody(reqBody)
                 }
             }
 
@@ -175,12 +205,112 @@ class ChatRepository(private val context: Context) {
         }
     }
 
-    suspend fun getConversations(): Result<List<ConversationRecord>> = withContext(Dispatchers.IO) {
+    suspend fun sendMessageStream(
+        message: String,
+        conversationId: String?,
+        onChunk: (String) -> Unit
+    ): Result<ChatResponsePayload> = withContext(Dispatchers.IO) {
+        try {
+            val reqBody = prepareMessageRequest(message, conversationId, stream = true)
+            val baseUrl = VicConfig.getEffectiveWebApiUrl(context)
+            val url = "$baseUrl/api/victor/chat"
+
+            suspend fun executeAttempt(bearerToken: String): Pair<HttpStatusCode, Result<ChatResponsePayload>> {
+                var capturedStatus = HttpStatusCode.OK
+                var outcome: Result<ChatResponsePayload>? = null
+
+                httpClient.preparePost(url) {
+                    contentType(ContentType.Application.Json)
+                    header(HttpHeaders.Accept, "text/event-stream, application/json")
+                    header(HttpHeaders.Authorization, "Bearer $bearerToken")
+                    setBody(reqBody)
+                }.execute { httpResponse ->
+                    capturedStatus = httpResponse.status
+                    if (!httpResponse.status.isSuccess()) {
+                        val errBody = httpResponse.bodyAsText()
+                        outcome = Result.failure(
+                            Exception("Victor Web API error (${httpResponse.status.value}): $errBody")
+                        )
+                        return@execute
+                    }
+
+                    val contentType = httpResponse.contentType()?.toString().orEmpty()
+                    if (contentType.contains("text/event-stream", ignoreCase = true)) {
+                        val channel = httpResponse.bodyAsChannel()
+                        val fullText = StringBuilder()
+                        var finalConvId = conversationId ?: ""
+                        var finalMessageId: String? = null
+                        var streamError: String? = null
+
+                        while (!channel.isClosedForRead) {
+                            val line = channel.readUTF8Line() ?: break
+                            val frame = SseStreamParser.parseLine(line) ?: continue
+                            if (!frame.error.isNullOrBlank()) {
+                                streamError = frame.error
+                                break
+                            }
+                            if (!frame.chunk.isNullOrEmpty()) {
+                                fullText.append(frame.chunk)
+                                withContext(Dispatchers.Main) {
+                                    onChunk(frame.chunk)
+                                }
+                            }
+                            if (frame.done) {
+                                if (!frame.conversationId.isNullOrBlank()) {
+                                    finalConvId = frame.conversationId
+                                }
+                                if (!frame.messageId.isNullOrBlank()) {
+                                    finalMessageId = frame.messageId
+                                }
+                                if (fullText.isEmpty() && !frame.response.isNullOrBlank()) {
+                                    fullText.append(frame.response)
+                                }
+                            }
+                        }
+
+                        outcome = if (streamError != null) {
+                            Result.failure(Exception(streamError))
+                        } else {
+                            Result.success(
+                                ChatResponsePayload(
+                                    response = fullText.toString().ifBlank { "Standing by, Commander." },
+                                    conversationId = finalConvId,
+                                    messageId = finalMessageId
+                                )
+                            )
+                        }
+                    } else {
+                        val payload = httpResponse.body<ChatResponsePayload>()
+                        outcome = Result.success(payload)
+                    }
+                }
+                return capturedStatus to (outcome ?: Result.failure(IllegalStateException("Empty gateway stream")))
+            }
+
+            val initialToken = resolveBearerToken(forceRefresh = false)
+            val (firstStatus, firstResult) = executeAttempt(initialToken)
+            if (firstStatus == HttpStatusCode.Unauthorized) {
+                val refreshedToken = resolveBearerToken(forceRefresh = true)
+                if (refreshedToken != initialToken) {
+                    return@withContext executeAttempt(refreshedToken).second
+                }
+            }
+            firstResult
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getConversations(search: String? = null): Result<List<ConversationRecord>> = withContext(Dispatchers.IO) {
         try {
             val baseUrl = VicConfig.getEffectiveWebApiUrl(context)
             val response: HttpResponse = executeWithAuthRetry { token ->
                 httpClient.get("$baseUrl/api/victor/conversations") {
                     header(HttpHeaders.Authorization, "Bearer $token")
+                    val q = search?.trim()
+                    if (!q.isNullOrEmpty()) {
+                        parameter("search", q)
+                    }
                 }
             }
             if (response.status.isSuccess()) {

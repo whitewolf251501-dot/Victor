@@ -101,21 +101,47 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            val result = repository.sendMessage(trimmed, convId)
+            val streamId = "stream-${UUID.randomUUID()}"
+            val accumulated = StringBuilder()
+
+            val result = repository.sendMessageStream(trimmed, convId) { chunk ->
+                accumulated.append(chunk)
+                val updatedContent = accumulated.toString()
+                _uiState.update { state ->
+                    val existing = state.messages.any { it.id == streamId }
+                    val nextMessages = if (existing) {
+                        state.messages.map { m ->
+                            if (m.id == streamId) m.copy(content = updatedContent) else m
+                        }
+                    } else {
+                        state.messages + MessageRecord(
+                            id = streamId,
+                            conversation_id = convId ?: "pending",
+                            owner_id = "current",
+                            role = "assistant",
+                            content = updatedContent,
+                            created_at = Instant.now().toString()
+                        )
+                    }
+                    state.copy(messages = nextMessages)
+                }
+            }
             result.fold(
                 onSuccess = { payload ->
                     val resolvedConvId = payload.conversationId
                     val token = payload.pendingAction?.token ?: payload.approvalToken
                     _uiState.update {
                         it.copy(
-                            currentConversationId = resolvedConvId,
+                            currentConversationId = resolvedConvId.ifBlank { it.currentConversationId },
                             isThinking = false,
                             activeApprovalToken = token,
                             pendingAction = payload.pendingAction,
                             error = null
                         )
                     }
-                    loadMessages(resolvedConvId)
+                    if (resolvedConvId.isNotBlank()) {
+                        loadMessages(resolvedConvId)
+                    }
 
                     if (VoiceOutputManager.isTtsEnabled(getApplication())) {
                         VoiceOutputManager.speak(payload.response)
@@ -124,6 +150,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     handleActionPayload(payload.action)
                 },
                 onFailure = { err ->
+                    // Remove partial streamed bubble on error before offline fallback check
+                    _uiState.update { state ->
+                        state.copy(messages = state.messages.filterNot { it.id == streamId })
+                    }
                     val offlineResult = com.velmora.vic.reliability.OfflineDirectiveFallback.tryExecuteOffline(
                         getApplication(),
                         trimmed

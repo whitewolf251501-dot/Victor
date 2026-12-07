@@ -10,7 +10,7 @@
 ## Current Position
 
 - **Active Phase:** `PHASE 1 — DAILY BRAIN`
-- **Next Eligible Mission:** `M1.2` / `M1.3` / `M1.5` (Conversation UI, SSE streaming consumption, Conversation history drawer & search) + parallel `CS.01` / `CS.02`
+- **Next Eligible Mission:** `M1.4` / `M1.6` / `M1.7` / `M1.8` (Conversation continuity/summarization, Personality & Prompt Config, Context-aware retrieval, Error recovery) + parallel `CS.01` / `CS.02` / `CS.03`
 - **Phase 0 Exit Summary:** Core stabilization complete across code & builds; `M0.2` physical device deployment remains `BLOCKED` externally (`0` attached ADB devices). Per Section 11 Blocker Handling, Phase 1 advances while preserving the hardware verification gate.
 
 ---
@@ -35,10 +35,10 @@
 | ID | Mission | Status | Notes |
 |---|---|---|---|
 | **M1.1** | AI gateway reliability | **COMPLETE** | Multi-tier `fallbacks` chain + stream timeout failover in `ModelRouter`, multimodal `Message.imageAttachment` streaming in `GeminiProvider`, shared CORS + metrics + sanitized errors on `/api/victor/chat`, `164/164` core + `3/3` web tests PASS. Report: [MISSION_M1_1_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_1_REPORT.md) |
-| **M1.2** | Natural conversation interface | **IN PROGRESS** | Next: Wire VTE L3 Approve/Deny cards, retry, and history UI in web `/chat`. |
-| **M1.3** | Streaming AI responses | **PARTIALLY IMPLEMENTED** (backend SSE exists; web & Android clients do not consume SSE; multimodal stream gap) | — |
-| **M1.4** | Persistent conversation storage | **BUILDABLE BUT UNVERIFIED** | — |
-| **M1.5** | Conversation history and search | **PARTIALLY IMPLEMENTED** (web `/chat` `History ☰` drawer not rendered; no search endpoint) | — |
+| **M1.2** | Natural conversation interface | **COMPLETE** | Web `/chat` wired with VTE L3 inline Approve/Deny card, `+ New` directive, retry banner, auto-titled conversations, `32/32` Android + `5/5` web tests PASS. Report: [MISSION_M1_2_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_2_REPORT.md) |
+| **M1.3** | Streaming AI responses | **COMPLETE** | End-to-end SSE consumption (`parseSseChunkBuffer` on Web, `SseStreamParser` + Ktor `ByteReadChannel` on Android) with JSON fallback + streamed auto-memory extraction. Report: [MISSION_M1_3_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_3_REPORT.md) |
+| **M1.4** | Persistent conversation storage | **IN PROGRESS** | Next: Wire automated `ConversationSummarizer` checkpointing + persistence tests. |
+| **M1.5** | Conversation history and search | **COMPLETE** | `?search=` title+message filtering in `/api/victor/conversations`, `PATCH` rename in `[id]`, wired Web `History ☰` drawer + Android `search` param. Report: [MISSION_M1_5_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_5_REPORT.md) |
 | **M1.6** | Victor personality and prompt configuration | **PARTIALLY IMPLEMENTED** | — |
 | **M1.7** | Context-aware conversations | **BUILDABLE BUT UNVERIFIED** | — |
 | **M1.8** | Error handling and recovery | **PARTIALLY IMPLEMENTED** | — |

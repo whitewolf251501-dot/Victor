@@ -11,18 +11,85 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data, error } = await supabase
-      .from('conversations')
-      .select('id, owner_id, device_id, title, created_at, updated_at')
-      .eq('owner_id', user.id)
-      .order('updated_at', { ascending: false })
-      .limit(20);
+    const searchParams = request.nextUrl.searchParams;
+    const searchQuery = searchParams.get('search')?.trim() ?? '';
+    const requestedLimit = Number.parseInt(searchParams.get('limit') ?? '20', 10);
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.min(50, Math.max(1, requestedLimit))
+      : 20;
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!searchQuery) {
+      const { data, error } = await supabase
+        .from('conversations')
+        .select('id, owner_id, device_id, title, created_at, updated_at')
+        .eq('owner_id', user.id)
+        .order('updated_at', { ascending: false })
+        .limit(limit);
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ conversations: data ?? [] });
     }
 
-    return NextResponse.json({ conversations: data ?? [] });
+    const sanitizedTerm = searchQuery.replace(/[%_]/g, '');
+    const pattern = `%${sanitizedTerm}%`;
+
+    const [titleRes, msgRes] = await Promise.all([
+      supabase
+        .from('conversations')
+        .select('id, owner_id, device_id, title, created_at, updated_at')
+        .eq('owner_id', user.id)
+        .ilike('title', pattern)
+        .order('updated_at', { ascending: false })
+        .limit(limit),
+      supabase
+        .from('messages')
+        .select('conversation_id')
+        .eq('owner_id', user.id)
+        .ilike('content', pattern)
+        .limit(50),
+    ]);
+
+    if (titleRes.error) {
+      return NextResponse.json({ error: titleRes.error.message }, { status: 500 });
+    }
+
+    const byId = new Map<string, (typeof titleRes.data)[number]>();
+    for (const conv of titleRes.data ?? []) {
+      byId.set(conv.id, conv);
+    }
+
+    const matchedMsgConvIds = Array.from(
+      new Set(
+        (msgRes.data ?? [])
+          .map((m) => m.conversation_id)
+          .filter((id): id is string => Boolean(id) && !byId.has(id))
+      )
+    );
+
+    if (matchedMsgConvIds.length > 0) {
+      const { data: msgConvs, error: msgConvsErr } = await supabase
+        .from('conversations')
+        .select('id, owner_id, device_id, title, created_at, updated_at')
+        .eq('owner_id', user.id)
+        .in('id', matchedMsgConvIds)
+        .order('updated_at', { ascending: false })
+        .limit(limit);
+
+      if (!msgConvsErr && msgConvs) {
+        for (const conv of msgConvs) {
+          byId.set(conv.id, conv);
+        }
+      }
+    }
+
+    const merged = Array.from(byId.values())
+      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+      .slice(0, limit);
+
+    return NextResponse.json({ conversations: merged, query: searchQuery });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Internal Server Error';
     return NextResponse.json({ error: msg }, { status: 500 });

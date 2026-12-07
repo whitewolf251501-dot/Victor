@@ -23,6 +23,51 @@ import {
 import { ModelRouterError } from '@victor/core';
 import type { Message, MessageId, DeviceId, IdentityContext, OwnerId, ExecutionId, CapabilityId } from '@victor/shared';
 
+function deriveConversationTitle(rawMessage: string): string {
+  const cleaned = rawMessage
+    .replace(/\[(?:CURRENT APP|SCREEN CONTEXT|User Personality Directive):[^\]]*\]\s*/gi, '')
+    .trim();
+  if (!cleaned) return 'New Directive';
+  return cleaned.length > 52 ? `${cleaned.slice(0, 49).trimEnd()}...` : cleaned;
+}
+
+function scheduleAutoMemoryExtraction(params: {
+  message: string;
+  victorResponse: string;
+  conversationId: string;
+  memoryManager: MemoryManager;
+}): void {
+  const { message, victorResponse, conversationId, memoryManager } = params;
+  if (parseExplicitMemoryCommand(message) || isConfirmationMessage(message) || isDenialMessage(message)) {
+    return;
+  }
+  (async () => {
+    try {
+      const candidates = extractMemoriesFromMessage(message.trim(), victorResponse);
+      for (const candidate of candidates) {
+        if (candidate.confidence > 0.7) {
+          const isDuplicate = await memoryManager.checkDuplicate(candidate.content, 30);
+          if (!isDuplicate) {
+            await memoryManager.save(
+              candidate.content,
+              candidate.category,
+              candidate.importance,
+              {
+                source: 'auto_extracted',
+                provenance: candidate.provenance,
+                confidence: candidate.confidence,
+                sourceRef: conversationId,
+              }
+            );
+          }
+        }
+      }
+    } catch (extractErr) {
+      console.error('[Victor Auto-Memory Extraction Error]', extractErr);
+    }
+  })();
+}
+
 export async function OPTIONS() {
   return NextResponse.json({ status: 'ok' }, { headers: GATEWAY_CORS_HEADERS });
 }
@@ -828,10 +873,26 @@ export async function POST(request: NextRequest) {
                     content: fullReply || 'Standing by, Commander.',
                     deviceId: resolvedDeviceId,
                   });
+                  const convUpdates: { updated_at: string; title?: string } = {
+                    updated_at: new Date().toISOString(),
+                  };
+                  if (
+                    recentMessages.length === 0 &&
+                    (!conversation.title || conversation.title === 'New Directive')
+                  ) {
+                    convUpdates.title = deriveConversationTitle(message);
+                  }
                   await supabase
                     .from('conversations')
-                    .update({ updated_at: new Date().toISOString() })
+                    .update(convUpdates)
                     .eq('id', conversation.id);
+
+                  scheduleAutoMemoryExtraction({
+                    message,
+                    victorResponse: fullReply || 'Standing by, Commander.',
+                    conversationId: conversation.id,
+                    memoryManager,
+                  });
 
                   controller.enqueue(
                     encoder.encode(
@@ -977,40 +1038,28 @@ export async function POST(request: NextRequest) {
       deviceId: resolvedDeviceId,
     });
 
-    // Update conversation updated_at
+    // Update conversation updated_at (and title on first turn)
+    const convUpdates: { updated_at: string; title?: string } = {
+      updated_at: new Date().toISOString(),
+    };
+    if (
+      recentMessages.length === 0 &&
+      (!conversation.title || conversation.title === 'New Directive')
+    ) {
+      convUpdates.title = deriveConversationTitle(message);
+    }
     await supabase
       .from('conversations')
-      .update({ updated_at: new Date().toISOString() })
+      .update(convUpdates)
       .eq('id', conversation.id);
 
     // Auto-memory extraction from conversations (async, non-blocking)
-    if (!parseExplicitMemoryCommand(message) && !isConfirmationMessage(message) && !isDenialMessage(message)) {
-      (async () => {
-        try {
-          const candidates = extractMemoriesFromMessage(message.trim(), victorResponse);
-          for (const candidate of candidates) {
-            if (candidate.confidence > 0.7) {
-              const isDuplicate = await memoryManager.checkDuplicate(candidate.content, 30);
-              if (!isDuplicate) {
-                await memoryManager.save(
-                  candidate.content,
-                  candidate.category,
-                  candidate.importance,
-                  {
-                    source: 'auto_extracted',
-                    provenance: candidate.provenance,
-                    confidence: candidate.confidence,
-                    sourceRef: conversation.id,
-                  }
-                );
-              }
-            }
-          }
-        } catch (extractErr) {
-          console.error('[Victor Auto-Memory Extraction Error]', extractErr);
-        }
-      })();
-    }
+    scheduleAutoMemoryExtraction({
+      message,
+      victorResponse,
+      conversationId: conversation.id,
+      memoryManager,
+    });
 
     return NextResponse.json(
       {
