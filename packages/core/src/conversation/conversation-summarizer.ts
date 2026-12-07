@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   Message,
   ConversationSummary,
@@ -81,7 +82,7 @@ export class ConversationSummarizer {
         : `Conversation covered ${messages.length} interaction turns.`;
 
     return {
-      id: `sum_${Date.now()}` as ConversationSummaryId,
+      id: randomUUID() as ConversationSummaryId,
       conversationId: conversationId as ConversationId,
       ownerId: ownerId as OwnerId,
       summary: summaryText,
@@ -91,5 +92,30 @@ export class ConversationSummarizer {
       toMessageId: lastMsgId,
       createdAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Returns true when a conversation has grown enough beyond its last summary checkpoint
+   * to warrant persisting a fresh factual summary.
+   */
+  public static shouldCheckpointSummary(params: {
+    totalMessages: number;
+    latestSummary: ConversationSummary | null;
+    latestMessages: Message[];
+    threshold?: number;
+  }): boolean {
+    const threshold = params.threshold ?? 16;
+    if (params.totalMessages < threshold || params.latestMessages.length === 0) {
+      return false;
+    }
+    if (!params.latestSummary) {
+      return true;
+    }
+    const lastSummarizedId = params.latestSummary.toMessageId;
+    if (!lastSummarizedId) return false;
+    const idx = params.latestMessages.findIndex((m) => m.id === lastSummarizedId);
+    // Summarize again once >= 12 newer messages exist past the previous checkpoint
+    if (idx === -1) return true;
+    return params.latestMessages.length - 1 - idx >= 12;
   }
 }

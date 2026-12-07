@@ -9,9 +9,9 @@
 
 ## Current Position
 
-- **Active Phase:** `PHASE 1 — DAILY BRAIN`
-- **Next Eligible Mission:** `M1.4` / `M1.6` / `M1.7` / `M1.8` (Conversation continuity/summarization, Personality & Prompt Config, Context-aware retrieval, Error recovery) + parallel `CS.01` / `CS.02` / `CS.03`
-- **Phase 0 Exit Summary:** Core stabilization complete across code & builds; `M0.2` physical device deployment remains `BLOCKED` externally (`0` attached ADB devices). Per Section 11 Blocker Handling, Phase 1 advances while preserving the hardware verification gate.
+- **Active Phase:** `PHASE 2 — MEMORY AND KNOWLEDGE`
+- **Next Eligible Mission:** `M2.1` (Working memory), `M2.2`–`M2.9` + parallel `CS.04` (Memory & knowledge management contracts)
+- **Phase 1 Exit Summary:** All 8 Phase 1 missions (`M1.1`–`M1.8`) + Control Studio foundations `CS.01`–`CS.03` COMPLETE (`168/168` core tests, `7/7` web tests, `32/32` Android tests, `npm run build` PASS). `M0.2` physical ADB install remains externally `BLOCKED`.
 
 ---
 
@@ -37,11 +37,11 @@
 | **M1.1** | AI gateway reliability | **COMPLETE** | Multi-tier `fallbacks` chain + stream timeout failover in `ModelRouter`, multimodal `Message.imageAttachment` streaming in `GeminiProvider`, shared CORS + metrics + sanitized errors on `/api/victor/chat`, `164/164` core + `3/3` web tests PASS. Report: [MISSION_M1_1_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_1_REPORT.md) |
 | **M1.2** | Natural conversation interface | **COMPLETE** | Web `/chat` wired with VTE L3 inline Approve/Deny card, `+ New` directive, retry banner, auto-titled conversations, `32/32` Android + `5/5` web tests PASS. Report: [MISSION_M1_2_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_2_REPORT.md) |
 | **M1.3** | Streaming AI responses | **COMPLETE** | End-to-end SSE consumption (`parseSseChunkBuffer` on Web, `SseStreamParser` + Ktor `ByteReadChannel` on Android) with JSON fallback + streamed auto-memory extraction. Report: [MISSION_M1_3_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_3_REPORT.md) |
-| **M1.4** | Persistent conversation storage | **IN PROGRESS** | Next: Wire automated `ConversationSummarizer` checkpointing + persistence tests. |
+| **M1.4** | Persistent conversation storage | **COMPLETE** | Fixed `ConversationSummary.id` to emit valid UUIDs, added `shouldCheckpointSummary()`, wired `maybeCheckpointConversationSummary()` across SSE & JSON turns. Report: [MISSION_M1_4_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_4_REPORT.md) |
 | **M1.5** | Conversation history and search | **COMPLETE** | `?search=` title+message filtering in `/api/victor/conversations`, `PATCH` rename in `[id]`, wired Web `History ☰` drawer + Android `search` param. Report: [MISSION_M1_5_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_5_REPORT.md) |
-| **M1.6** | Victor personality and prompt configuration | **PARTIALLY IMPLEMENTED** | — |
-| **M1.7** | Context-aware conversations | **BUILDABLE BUT UNVERIFIED** | — |
-| **M1.8** | Error handling and recovery | **PARTIALLY IMPLEMENTED** | — |
+| **M1.6** | Victor personality and prompt configuration | **COMPLETE** | `PromptConfiguration` contract + `buildSystemPrompt()` tone/language/custom instructions + Web `/settings` Personality & Mode editor wired to `/api/settings/preferences` & `/api/victor/chat`. Report: [MISSION_M1_6_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_6_REPORT.md) |
+| **M1.7** | Context-aware conversations | **COMPLETE** | `assembleIntelligenceContext()` integrates `HybridRetriever` memories & docs, summary checkpoints, screen containment, and owner prompt configuration cleanly. Report: [MISSION_M1_7_M1_8_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_7_M1_8_REPORT.md) |
+| **M1.8** | Error handling and recovery | **COMPLETE** | `ModelRouter` timeout/multi-tier failover, sanitized error serialization, Web `/chat` inline Retry, Android 401 refresh + offline fallback verified (`168/168` core, `7/7` web, `32/32` Android). Report: [MISSION_M1_7_M1_8_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_M1_7_M1_8_REPORT.md) |
 
 ---
 
@@ -82,10 +82,10 @@
 
 | ID | Mission | Status |
 |---|---|---|
-| **CS.01** | Configuration architecture | **NOT STARTED** |
-| **CS.02** | Shared settings and API contracts | **PARTIALLY IMPLEMENTED** |
-| **CS.03** | Prompt and personality configuration model | **NOT STARTED** |
-| **CS.04** | Memory and knowledge management contracts | **PARTIALLY IMPLEMENTED** |
+| **CS.01** | Configuration architecture | **COMPLETE** | Canonical `ControlStudioConfigSnapshot` (`2026.12.1`) in `packages/shared/src/contracts/configuration.contract.ts`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
+| **CS.02** | Shared settings and API contracts | **COMPLETE** | `VictorPreferencesContract` + `normalizePreferencesContract()` shared between `@victor/shared`, `/api/settings/preferences`, `/api/victor/chat`, & `/settings`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
+| **CS.03** | Prompt and personality configuration model | **COMPLETE** | `PromptConfiguration` schema + validator integrated cleanly into `buildSystemPrompt()`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
+| **CS.04** | Memory and knowledge management contracts | **IN PROGRESS** | Next parallel Control Studio task alongside Phase 2. |
 | **CS.05** | Skills, agents and workflow schemas | **NOT STARTED** |
 | **CS.06** | Control Studio design system and shell | **NOT STARTED** |
 

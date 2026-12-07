@@ -1,22 +1,31 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { authenticateRequest } from '@/lib/victor/gateway-core';
+import {
+  CONFIG_SCHEMA_VERSION,
+  normalizePreferencesContract,
+  type ControlStudioConfigSnapshot,
+  type VictorPreferencesContract,
+} from '@victor/shared';
 
-export interface VictorUserPreferences {
-  voiceRate: number;
-  voicePitch: number;
-  voiceLanguage: string;
-  wakeWordEnabled: boolean;
-  companionScale: number;
+export type VictorUserPreferences = VictorPreferencesContract;
+
+function buildSnapshot(
+  prefs: VictorPreferencesContract,
+  activeProvider: string | null
+): ControlStudioConfigSnapshot {
+  return {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
+    experienceMode: prefs.experienceMode,
+    preferences: prefs,
+    capabilities: {
+      activeProvider,
+      autoExtractMemories: true,
+      streamingEnabled: true,
+    },
+    updatedAt: prefs.personality.updatedAt,
+  };
 }
-
-const DEFAULT_PREFS: VictorUserPreferences = {
-  voiceRate: 0.9,
-  voicePitch: 0.85,
-  voiceLanguage: 'en-IN',
-  wakeWordEnabled: false,
-  companionScale: 1.0,
-};
 
 export async function GET(request: NextRequest) {
   try {
@@ -27,12 +36,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const stored = (user.user_metadata?.victor_preferences ?? {}) as Partial<VictorUserPreferences>;
+    const stored = (user.user_metadata?.victor_preferences ?? {}) as Partial<VictorPreferencesContract>;
+    const normalized = normalizePreferencesContract(stored, stored);
+
+    const { data: activeKey } = await supabase
+      .from('user_api_settings')
+      .select('provider')
+      .eq('owner_id', user.id)
+      .eq('is_active', true)
+      .maybeSingle();
+
     return NextResponse.json({
-      preferences: {
-        ...DEFAULT_PREFS,
-        ...stored,
-      },
+      preferences: normalized,
+      snapshot: buildSnapshot(normalized, activeKey?.provider ?? null),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Internal Server Error';
@@ -49,31 +65,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = (await request.json().catch(() => ({}))) as Partial<VictorUserPreferences>;
-    const existing = (user.user_metadata?.victor_preferences ?? {}) as Partial<VictorUserPreferences>;
-
-    const nextPrefs: VictorUserPreferences = {
-      voiceRate:
-        typeof body.voiceRate === 'number'
-          ? Math.min(2.0, Math.max(0.5, body.voiceRate))
-          : existing.voiceRate ?? DEFAULT_PREFS.voiceRate,
-      voicePitch:
-        typeof body.voicePitch === 'number'
-          ? Math.min(2.0, Math.max(0.5, body.voicePitch))
-          : existing.voicePitch ?? DEFAULT_PREFS.voicePitch,
-      voiceLanguage:
-        typeof body.voiceLanguage === 'string' && body.voiceLanguage.trim()
-          ? body.voiceLanguage.trim()
-          : existing.voiceLanguage ?? DEFAULT_PREFS.voiceLanguage,
-      wakeWordEnabled:
-        typeof body.wakeWordEnabled === 'boolean'
-          ? body.wakeWordEnabled
-          : existing.wakeWordEnabled ?? DEFAULT_PREFS.wakeWordEnabled,
-      companionScale:
-        typeof body.companionScale === 'number'
-          ? Math.min(1.8, Math.max(0.6, body.companionScale))
-          : existing.companionScale ?? DEFAULT_PREFS.companionScale,
-    };
+    const body = (await request.json().catch(() => ({}))) as Partial<VictorPreferencesContract>;
+    const existing = (user.user_metadata?.victor_preferences ?? {}) as Partial<VictorPreferencesContract>;
+    const nextPrefs = normalizePreferencesContract(body, existing);
 
     const { error: updateErr } = await supabase.auth.updateUser({
       data: { victor_preferences: nextPrefs },
@@ -86,6 +80,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       saved: true,
       preferences: nextPrefs,
+      snapshot: buildSnapshot(nextPrefs, null),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Internal Server Error';

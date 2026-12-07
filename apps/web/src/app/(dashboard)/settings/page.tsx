@@ -3,6 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { signOutAction } from '@/app/(auth)/login/actions';
 import { WolfAvatar } from '@/components/victor/wolf-avatar';
+import {
+  DEFAULT_PROMPT_CONFIG,
+  type ExperienceMode,
+  type LanguageBlend,
+  type PersonalityTonePreset,
+} from '@victor/shared';
 
 interface ProviderItem {
   name: string;
@@ -44,11 +50,18 @@ export default function SettingsPage() {
   } | null>(null);
   const [isTestingProvider, setIsTestingProvider] = useState<string | null>(null);
 
-  // Profile state
+  // Profile & Personality Configuration state
   const [displayName, setDisplayName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerId, setOwnerId] = useState('');
   const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [experienceMode, setExperienceMode] = useState<ExperienceMode>('simple');
+  const [tonePreset, setTonePreset] = useState<PersonalityTonePreset>(DEFAULT_PROMPT_CONFIG.tonePreset);
+  const [languageBlend, setLanguageBlend] = useState<LanguageBlend>(DEFAULT_PROMPT_CONFIG.activeLanguageBlend);
+  const [conciseResponses, setConciseResponses] = useState<boolean>(DEFAULT_PROMPT_CONFIG.conciseResponses);
+  const [customInstructions, setCustomInstructions] = useState('');
+  const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+  const [prefsNotice, setPrefsNotice] = useState<string | null>(null);
 
   const fetchProviders = async () => {
     try {
@@ -80,11 +93,62 @@ export default function SettingsPage() {
       })
       .catch(() => {});
 
+    // Fetch synced preferences & personality configuration
+    fetch('/api/settings/preferences')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const prefs = data?.preferences;
+        if (!prefs) return;
+        if (prefs.experienceMode) setExperienceMode(prefs.experienceMode);
+        if (prefs.personality) {
+          if (prefs.personality.tonePreset) setTonePreset(prefs.personality.tonePreset);
+          if (prefs.personality.activeLanguageBlend) setLanguageBlend(prefs.personality.activeLanguageBlend);
+          if (typeof prefs.personality.conciseResponses === 'boolean') {
+            setConciseResponses(prefs.personality.conciseResponses);
+          }
+          if (typeof prefs.personality.customInstructions === 'string') {
+            setCustomInstructions(prefs.personality.customInstructions);
+          }
+        }
+      })
+      .catch(() => {});
+
     const savedTts = localStorage.getItem('vic_tts_enabled');
     if (savedTts !== null) {
       setTtsEnabled(savedTts === 'true');
     }
   }, []);
+
+  const handleSavePersonalityConfig = async () => {
+    setIsSavingPrefs(true);
+    setPrefsNotice(null);
+    try {
+      const res = await fetch('/api/settings/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          experienceMode,
+          personality: {
+            tonePreset,
+            activeLanguageBlend: languageBlend,
+            conciseResponses,
+            customInstructions,
+          },
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      setPrefsNotice('Personality & experience preferences synced across all devices.');
+    } catch (err: unknown) {
+      setPrefsNotice(
+        `Failed to save configuration: ${err instanceof Error ? err.message : 'Unknown error'}`
+      );
+    } finally {
+      setIsSavingPrefs(false);
+    }
+  };
 
   const openConfigModal = (p: ProviderItem) => {
     setModalProvider(p);
@@ -408,6 +472,92 @@ export default function SettingsPage() {
                 }`}
               >
                 TTS Output: {ttsEnabled ? 'ENABLED' : 'MUTED'}
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#2a2a3a] space-y-4">
+            <div>
+              <h3 className="text-xs font-bold font-mono text-sky-400 uppercase tracking-wider">
+                Victor Personality &amp; Control Studio Mode
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Syncs system prompt style and interface complexity via shared owner preferences.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
+              <div>
+                <label className="block text-slate-500 mb-1">EXPERIENCE MODE</label>
+                <select
+                  value={experienceMode}
+                  onChange={(e) => setExperienceMode(e.target.value as ExperienceMode)}
+                  className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                >
+                  <option value="simple">Simple Mode</option>
+                  <option value="advanced">Advanced Mode</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">TONE PRESET</label>
+                <select
+                  value={tonePreset}
+                  onChange={(e) => setTonePreset(e.target.value as PersonalityTonePreset)}
+                  className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                >
+                  <option value="tactical">Tactical Companion</option>
+                  <option value="warm">Warm &amp; Loyal</option>
+                  <option value="razor_sharp">Razor-Sharp</option>
+                  <option value="minimal">Minimal HUD</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">LANGUAGE BLEND</label>
+                <select
+                  value={languageBlend}
+                  onChange={(e) => setLanguageBlend(e.target.value as LanguageBlend)}
+                  className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                >
+                  <option value="english">English Only</option>
+                  <option value="hinglish">English + Hinglish</option>
+                  <option value="gujarati_blend">English + Hinglish + Gujarati</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between bg-[#161622] border border-[#2a2a3a] rounded-lg px-3 py-2">
+              <span className="text-xs font-mono text-slate-300">Concise Tactical Responses</span>
+              <input
+                type="checkbox"
+                checked={conciseResponses}
+                onChange={(e) => setConciseResponses(e.target.checked)}
+                className="accent-sky-500 w-4 h-4"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono text-slate-500 mb-1">
+                CUSTOM BEHAVIORAL INSTRUCTIONS (SUBORDINATE TO VTE L0–L4 INVARIANTS)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={1500}
+                value={customInstructions}
+                onChange={(e) => setCustomInstructions(e.target.value)}
+                placeholder="e.g., Address me as Boss. Keep code reviews blunt and highlight edge-case risks first."
+                className="w-full bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-mono text-sky-300">{prefsNotice ?? ''}</span>
+              <button
+                type="button"
+                disabled={isSavingPrefs}
+                onClick={handleSavePersonalityConfig}
+                className="px-4 py-2 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-black text-xs font-mono font-bold rounded-lg transition-colors"
+              >
+                {isSavingPrefs ? 'Saving...' : 'Save Personality Config'}
               </button>
             </div>
           </div>

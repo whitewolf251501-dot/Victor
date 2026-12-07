@@ -239,18 +239,22 @@ export class ConversationManager {
   }
 
   public async saveSummary(summary: ConversationSummary): Promise<void> {
+    const payload: Record<string, unknown> = {
+      conversation_id: summary.conversationId,
+      owner_id: summary.ownerId,
+      summary: summary.summary,
+      key_decisions: summary.keyDecisions,
+      open_tasks: summary.openTasks,
+      from_message_id: summary.fromMessageId ?? null,
+      to_message_id: summary.toMessageId ?? null,
+    };
+    if (summary.id) {
+      payload.id = summary.id;
+    }
+
     const { error } = await this.supabase
       .from('conversation_summaries')
-      .insert({
-        id: summary.id,
-        conversation_id: summary.conversationId,
-        owner_id: summary.ownerId,
-        summary: summary.summary,
-        key_decisions: summary.keyDecisions,
-        open_tasks: summary.openTasks,
-        from_message_id: summary.fromMessageId ?? null,
-        to_message_id: summary.toMessageId ?? null,
-      });
+      .insert(payload);
 
     if (error) {
       throw new ConversationManagerError(`Failed to save summary: ${error.message}`, 'SUMMARY_SAVE_FAILED');

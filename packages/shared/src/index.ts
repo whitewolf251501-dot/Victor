@@ -13,3 +13,4 @@ export * from './types/intelligence';
 export * from './contracts/capability.contract';
 export * from './contracts/memory.contract';
 export * from './contracts/task.contract';
+export * from './contracts/configuration.contract';

@@ -18,10 +18,20 @@ import {
   resolveModelRouter,
   assembleIntelligenceContext,
   persistMessageSafe,
+  maybeCheckpointConversationSummary,
   GATEWAY_CORS_HEADERS,
 } from '@/lib/victor/gateway-core';
 import { ModelRouterError } from '@victor/core';
-import type { Message, MessageId, DeviceId, IdentityContext, OwnerId, ExecutionId, CapabilityId } from '@victor/shared';
+import type {
+  Message,
+  MessageId,
+  DeviceId,
+  IdentityContext,
+  OwnerId,
+  ExecutionId,
+  CapabilityId,
+  VictorPreferencesContract,
+} from '@victor/shared';
 
 function deriveConversationTitle(rawMessage: string): string {
   const cleaned = rawMessage
@@ -821,6 +831,10 @@ export async function POST(request: NextRequest) {
               ? ({ mimeType: 'image/jpeg', base64Data: rawCleanImg } as const)
               : undefined;
 
+          const savedPrefs = user.user_metadata?.victor_preferences as
+            | Partial<VictorPreferencesContract>
+            | undefined;
+
           const assembled = await assembleIntelligenceContext({
             supabase,
             ownerId: user.id,
@@ -831,6 +845,7 @@ export async function POST(request: NextRequest) {
             recentMessages: historyWithCurrent,
             embedder,
             imageAttachment,
+            promptConfig: savedPrefs?.personality,
           });
 
           if (wantsStream) {
@@ -892,6 +907,12 @@ export async function POST(request: NextRequest) {
                     victorResponse: fullReply || 'Standing by, Commander.',
                     conversationId: conversation.id,
                     memoryManager,
+                  });
+
+                  void maybeCheckpointConversationSummary({
+                    supabase,
+                    ownerId: user.id,
+                    conversationId: conversation.id,
                   });
 
                   controller.enqueue(
@@ -1053,12 +1074,18 @@ export async function POST(request: NextRequest) {
       .update(convUpdates)
       .eq('id', conversation.id);
 
-    // Auto-memory extraction from conversations (async, non-blocking)
+    // Auto-memory extraction & summary checkpointing (async, non-blocking)
     scheduleAutoMemoryExtraction({
       message,
       victorResponse,
       conversationId: conversation.id,
       memoryManager,
+    });
+
+    void maybeCheckpointConversationSummary({
+      supabase,
+      ownerId: user.id,
+      conversationId: conversation.id,
     });
 
     return NextResponse.json(

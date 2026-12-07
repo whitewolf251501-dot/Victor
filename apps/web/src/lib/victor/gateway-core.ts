@@ -8,11 +8,12 @@ import {
   HybridRetriever,
   ContextAssembler,
   ConversationManager,
+  ConversationSummarizer,
   retrieveRelevantMemories,
   buildSystemPrompt,
   type ModelProvider,
 } from '@victor/core';
-import type { Message } from '@victor/shared';
+import type { Message, PromptConfiguration } from '@victor/shared';
 
 export interface DbApiSetting {
   provider: string;
@@ -198,8 +199,9 @@ export async function assembleIntelligenceContext(params: {
   recentMessages: Message[];
   embedder?: MultiProviderEmbeddingService;
   imageAttachment?: { mimeType: 'image/jpeg' | 'image/png'; base64Data: string };
+  promptConfig?: Partial<PromptConfiguration>;
 }) {
-  const { supabase, ownerId, ownerName, query, conversationId, deviceType, recentMessages, embedder, imageAttachment } = params;
+  const { supabase, ownerId, ownerName, query, conversationId, deviceType, recentMessages, embedder, imageAttachment, promptConfig } = params;
 
   let queryEmbedding: number[] | undefined;
   if (embedder?.isConfigured()) {
@@ -226,6 +228,7 @@ export async function assembleIntelligenceContext(params: {
     ownerName,
     memories: combinedContext,
     deviceType,
+    promptConfig,
   });
 
   const assembler = new ContextAssembler({
@@ -319,5 +322,49 @@ export async function persistMessageSafe(params: {
       return { id: data.id };
     }
     throw err;
+  }
+}
+
+export async function maybeCheckpointConversationSummary(params: {
+  supabase: SupabaseClient;
+  ownerId: string;
+  conversationId: string;
+}): Promise<boolean> {
+  const { supabase, ownerId, conversationId } = params;
+  try {
+    const { count } = await supabase
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('conversation_id', conversationId)
+      .eq('owner_id', ownerId);
+
+    const totalMessages = count ?? 0;
+    if (totalMessages < 16) return false;
+
+    const manager = new ConversationManager(supabase);
+    const [latestSummary, paginated] = await Promise.all([
+      manager.getLatestSummary(conversationId, ownerId),
+      manager.getPaginatedMessages(conversationId, ownerId, 20),
+    ]);
+
+    if (
+      !ConversationSummarizer.shouldCheckpointSummary({
+        totalMessages,
+        latestSummary,
+        latestMessages: paginated.messages,
+      })
+    ) {
+      return false;
+    }
+
+    const summary = ConversationSummarizer.summarizeMessages(
+      conversationId,
+      ownerId,
+      paginated.messages
+    );
+    await manager.saveSummary(summary);
+    return true;
+  } catch {
+    return false;
   }
 }
