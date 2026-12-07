@@ -88,6 +88,7 @@ export interface ChatRequestBody {
   deviceType?: string;
   stream?: boolean;
   screenImageBase64?: string;
+  projectTag?: string;
   approvalAction?: {
     token: string;
     decision: 'approve' | 'deny';
@@ -434,7 +435,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { message: rawMessage, conversationId, deviceType, stream, screenImageBase64, approvalAction } = body;
+    const { message: rawMessage, conversationId, deviceType, stream, screenImageBase64, projectTag, approvalAction } = body;
     const message =
       rawMessage && typeof rawMessage === 'string' && rawMessage.trim().length > 0
         ? rawMessage
@@ -519,6 +520,18 @@ export async function POST(request: NextRequest) {
     let victorResponse: string = '';
     let approvalToken: string | undefined;
     let responseMetrics: { provider?: string; model?: string; fallbackUsed?: boolean; latencyMs?: number } | undefined;
+    let responseCitations: Array<{
+      documentId: string;
+      documentTitle: string;
+      sourceUri?: string;
+      chunkIndex: number;
+      score: number;
+      matchType: string;
+      excerpt: string;
+    }> | undefined;
+    let workingMemoryState:
+      | { activeProject?: string; activeGoals: string[]; temporaryNotes: string[] }
+      | undefined;
     let pendingAction:
       | {
           token: string;
@@ -846,7 +859,10 @@ export async function POST(request: NextRequest) {
             embedder,
             imageAttachment,
             promptConfig: savedPrefs?.personality,
+            projectTag,
           });
+          responseCitations = assembled.citations.length > 0 ? assembled.citations : undefined;
+          workingMemoryState = assembled.workingMemory;
 
           if (wantsStream) {
             // Persist user message before streaming assistant chunks
@@ -924,6 +940,8 @@ export async function POST(request: NextRequest) {
                         messageId: savedAssistant.id,
                         memoriesCount: assembled.memoriesCount,
                         knowledgeCount: assembled.knowledgeCount,
+                        citations: responseCitations,
+                        workingMemory: workingMemoryState,
                         metrics: {
                           provider: streamProvider,
                           model: streamModel,
@@ -1097,6 +1115,8 @@ export async function POST(request: NextRequest) {
         pendingAction,
         action: actionPayload,
         metrics: responseMetrics,
+        citations: responseCitations,
+        workingMemory: workingMemoryState,
       },
       { headers: GATEWAY_CORS_HEADERS }
     );

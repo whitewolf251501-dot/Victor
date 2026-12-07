@@ -9,9 +9,9 @@
 
 ## Current Position
 
-- **Active Phase:** `PHASE 2 — MEMORY AND KNOWLEDGE`
-- **Next Eligible Mission:** `M2.1` (Working memory), `M2.2`–`M2.9` + parallel `CS.04` (Memory & knowledge management contracts)
-- **Phase 1 Exit Summary:** All 8 Phase 1 missions (`M1.1`–`M1.8`) + Control Studio foundations `CS.01`–`CS.03` COMPLETE (`168/168` core tests, `7/7` web tests, `32/32` Android tests, `npm run build` PASS). `M0.2` physical ADB install remains externally `BLOCKED`.
+- **Active Phase:** `PHASE 3 — PRODUCTIVITY AND DAILY MVP`
+- **Next Eligible Mission:** `M3.1`–`M3.10` (Tasks CRUD, Reminders, Calendar, Daily/Weekly Plans, Projects, Notes, Routines, Progress, Summaries) + parallel `CS.05`–`CS.06`
+- **Phase 2 Exit Summary:** All 9 Phase 2 missions (`M2.1`–`M2.9`) + `CS.04` COMPLETE (`172/172` core, `10/10` web, `npm run build` PASS). Advancing to Phase 3 Productivity & Daily MVP.
 
 ---
 
@@ -49,15 +49,15 @@
 
 | ID | Mission | Status |
 |---|---|---|
-| **M2.1** | Working memory | **NOT STARTED** |
-| **M2.2** | Long-term personal memory | **BUILDABLE BUT UNVERIFIED** |
-| **M2.3** | Automatic memory extraction | **BUILDABLE BUT UNVERIFIED** |
-| **M2.4** | Memory consolidation | **NOT STARTED** |
-| **M2.5** | Memory editing and privacy controls | **PARTIALLY IMPLEMENTED** |
-| **M2.6** | Document ingestion | **BUILDABLE BUT UNVERIFIED** |
-| **M2.7** | RAG retrieval and citations | **PARTIALLY IMPLEMENTED** |
-| **M2.8** | Project-specific memory | **NOT STARTED** |
-| **M2.9** | Cross-session knowledge retrieval | **BUILDABLE BUT UNVERIFIED** |
+| **M2.1** | Working memory | **COMPLETE** | `WorkingMemoryExtractor` tracks session goals, active project & constraints in `gateway-core.ts`. Report: [MISSION_PHASE2_MEMORY_KNOWLEDGE_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_PHASE2_MEMORY_KNOWLEDGE_REPORT.md) |
+| **M2.2** | Long-term personal memory | **COMPLETE** | `MemoryManager` + `/api/victor/memories*` + `/memories` verified (`172/172` core). |
+| **M2.3** | Automatic memory extraction | **COMPLETE** | `extractMemoriesFromMessage()` + `SENSITIVE_PATTERNS` wired across SSE & JSON chat paths. |
+| **M2.4** | Memory consolidation | **COMPLETE** | `MemoryConsolidator` + `/api/victor/memories/consolidate` + `/memories` button. |
+| **M2.5** | Memory editing and privacy controls | **COMPLETE** | CRUD + **Export JSON** (`?export=json`) + secret pattern redaction verified. |
+| **M2.6** | Document ingestion | **COMPLETE** | `parseUploadedDocument()` + `multipart/form-data` upload on `/api/victor/knowledge` & `/dashboard`. |
+| **M2.7** | RAG retrieval and citations | **COMPLETE** | `HybridRetriever.toCitations()` + parent doc resolution + `/chat` citation chips. |
+| **M2.8** | Project-specific memory | **COMPLETE** | `formatProjectSourceRef`/`parseProjectTag` + `?project=` filters & boost in `retrieveRelevantMemories`. |
+| **M2.9** | Cross-session knowledge retrieval | **COMPLETE** | Verified hybrid vector + keyword retrieval & cross-session persistence suites. |
 
 ---
 
@@ -85,8 +85,8 @@
 | **CS.01** | Configuration architecture | **COMPLETE** | Canonical `ControlStudioConfigSnapshot` (`2026.12.1`) in `packages/shared/src/contracts/configuration.contract.ts`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
 | **CS.02** | Shared settings and API contracts | **COMPLETE** | `VictorPreferencesContract` + `normalizePreferencesContract()` shared between `@victor/shared`, `/api/settings/preferences`, `/api/victor/chat`, & `/settings`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
 | **CS.03** | Prompt and personality configuration model | **COMPLETE** | `PromptConfiguration` schema + validator integrated cleanly into `buildSystemPrompt()`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
-| **CS.04** | Memory and knowledge management contracts | **IN PROGRESS** | Next parallel Control Studio task alongside Phase 2. |
-| **CS.05** | Skills, agents and workflow schemas | **NOT STARTED** |
+| **CS.04** | Memory and knowledge management contracts | **COMPLETE** | `WorkingMemoryState`, `KnowledgeCitation`, `MemoryConsolidationReport`, project scope helpers in `memory.contract.ts`. Report: [MISSION_CS_04_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_04_REPORT.md) |
+| **CS.05** | Skills, agents and workflow schemas | **IN PROGRESS** | Starting alongside Phase 3. |
 | **CS.06** | Control Studio design system and shell | **NOT STARTED** |
 
 ---

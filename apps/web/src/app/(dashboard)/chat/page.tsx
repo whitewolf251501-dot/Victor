@@ -7,12 +7,14 @@ import { useVoiceInput } from '@/hooks/useVoiceInput';
 import { useVoiceOutput } from '@/hooks/useVoiceOutput';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { parseSseChunkBuffer } from '@/lib/victor/sse-client';
+import type { KnowledgeCitation } from '@victor/shared';
 
 interface MessageItem {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   created_at: string;
+  citations?: KnowledgeCitation[];
 }
 
 interface PendingActionState {
@@ -351,6 +353,7 @@ export default function ChatPage() {
         let accumulatedText = '';
         let finalConvId = activeConversationId;
         let finalMsgId = streamMsgId;
+        let finalCitations: KnowledgeCitation[] | undefined;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -385,6 +388,7 @@ export default function ChatPage() {
             if (frame.done) {
               if (frame.conversationId) finalConvId = frame.conversationId;
               if (frame.messageId) finalMsgId = frame.messageId;
+              if (frame.citations) finalCitations = frame.citations;
               if (frame.response && !accumulatedText) {
                 accumulatedText = frame.response;
               }
@@ -400,6 +404,7 @@ export default function ChatPage() {
             if (frame.done) {
               if (frame.conversationId) finalConvId = frame.conversationId;
               if (frame.messageId) finalMsgId = frame.messageId;
+              if (frame.citations) finalCitations = frame.citations;
             }
           }
         }
@@ -413,11 +418,16 @@ export default function ChatPage() {
               role: 'assistant',
               content: resolvedContent,
               created_at: new Date().toISOString(),
+              citations: finalCitations,
             },
           ]);
         } else {
           setMessages((prev) =>
-            prev.map((m) => (m.id === streamMsgId ? { ...m, id: finalMsgId, content: resolvedContent } : m))
+            prev.map((m) =>
+              m.id === streamMsgId
+                ? { ...m, id: finalMsgId, content: resolvedContent, citations: finalCitations }
+                : m
+            )
           );
         }
 
@@ -448,6 +458,7 @@ export default function ChatPage() {
         role: 'assistant',
         content: data.response || '...',
         created_at: new Date().toISOString(),
+        citations: data.citations,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
@@ -591,7 +602,20 @@ export default function ChatPage() {
                       : 'bg-[#1a1a24] border border-[#2a2a3a] text-slate-200 rounded-bl-none shadow-md font-sans whitespace-pre-wrap'
                   }`}
                 >
-                  {msg.content}
+                  <div>{msg.content}</div>
+                  {!isUser && msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-[#2a2a3a]/80 flex flex-wrap gap-1.5">
+                      {msg.citations.map((cit) => (
+                        <span
+                          key={`${cit.documentId}-${cit.chunkIndex}`}
+                          title={cit.excerpt}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-[10px] font-mono text-sky-300"
+                        >
+                          📄 {cit.documentTitle} #{cit.chunkIndex + 1} ({Math.round(cit.score * 100)}%)
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             );

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { KnowledgeIngestor, HybridRetriever } from '@victor/core';
+import { KnowledgeIngestor, HybridRetriever, parseUploadedDocument, DocumentParseError } from '@victor/core';
+import { normalizeProjectTag, parseProjectTag } from '@victor/shared';
 import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const query = searchParams.get('query') || searchParams.get('q');
+    const projectTag = searchParams.get('project')?.trim() || undefined;
 
     if (query && query.trim().length > 0) {
       const embedder = await createUserEmbeddingService(supabase, user.id);
@@ -30,11 +32,14 @@ export async function GET(request: NextRequest) {
       const results = await retriever.searchKnowledge(user.id, query.trim(), {
         limit: 5,
         queryEmbedding: queryEmb,
+        projectTag,
+        includeDocumentMetadata: true,
       });
 
       return NextResponse.json({
         query: query.trim(),
         results,
+        citations: HybridRetriever.toCitations(results),
         count: results.length,
         semanticEnabled: Boolean(queryEmb),
         retrievedAt: new Date().toISOString(),
@@ -51,9 +56,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: docError.message }, { status: 500 });
     }
 
+    const normalizedProject = projectTag ? normalizeProjectTag(projectTag) : '';
+    const filteredDocs = normalizedProject
+      ? (documents || []).filter((d) => parseProjectTag(d.source_uri) === normalizedProject)
+      : (documents || []);
+
     return NextResponse.json({
-      documents: documents || [],
-      count: documents?.length || 0,
+      documents: filteredDocs,
+      count: filteredDocs.length,
       status: 'healthy',
       indexInfo: {
         vectorStore: 'Supabase Postgres Hybrid Vector + Keyword',
@@ -78,8 +88,53 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const { title, content, sourceUri, mimeType } = body;
+    let title: string | undefined;
+    let content: string | undefined;
+    let sourceUri: string | undefined;
+    let mimeType: string | undefined;
+    let projectTag: string | undefined;
+
+    const contentType = request.headers.get('content-type') || '';
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      const uploaded = formData.get('file');
+      if (!uploaded || !(uploaded instanceof File)) {
+        return NextResponse.json({ error: 'Multipart upload requires a file field.' }, { status: 400 });
+      }
+      const bytes = new Uint8Array(await uploaded.arrayBuffer());
+      const parsed = parseUploadedDocument({
+        filename: uploaded.name,
+        mimeType: uploaded.type,
+        bytes,
+      });
+      const overrideTitle = formData.get('title');
+      const formProject = formData.get('projectTag');
+      const formSourceUri = formData.get('sourceUri');
+      title =
+        typeof overrideTitle === 'string' && overrideTitle.trim()
+          ? overrideTitle.trim()
+          : parsed.title;
+      content = parsed.content;
+      mimeType = parsed.mimeType;
+      projectTag = typeof formProject === 'string' ? formProject.trim() : undefined;
+      sourceUri =
+        typeof formSourceUri === 'string' && formSourceUri.trim()
+          ? formSourceUri.trim()
+          : uploaded.name;
+    } else {
+      const body = (await request.json().catch(() => ({}))) as {
+        title?: string;
+        content?: string;
+        sourceUri?: string;
+        mimeType?: string;
+        projectTag?: string;
+      };
+      title = body.title;
+      content = body.content;
+      sourceUri = body.sourceUri;
+      mimeType = body.mimeType;
+      projectTag = body.projectTag;
+    }
 
     if (!title || typeof title !== 'string' || title.trim().length === 0) {
       return NextResponse.json({ error: 'Document title is required.' }, { status: 400 });
@@ -89,13 +144,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Document content is required.' }, { status: 400 });
     }
 
+    const normalizedProject = projectTag ? normalizeProjectTag(projectTag) : '';
+    const resolvedSourceUri = normalizedProject
+      ? `project://${normalizedProject}/${encodeURIComponent(sourceUri?.trim() || title.trim())}`
+      : sourceUri?.trim();
+
     const embedder = await createUserEmbeddingService(supabase, user.id);
     const ingestor = new KnowledgeIngestor(supabase as any);
     const doc = await ingestor.ingestDocument({
       ownerId: user.id,
       title: title.trim(),
       content: content.trim(),
-      sourceUri: sourceUri?.trim(),
+      sourceUri: resolvedSourceUri,
       mimeType: mimeType || 'text/plain',
       embedder: embedder.isConfigured() ? embedder : undefined,
     });
@@ -110,6 +170,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err: any) {
+    if (err instanceof DocumentParseError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     return NextResponse.json({ error: err.message || 'Failed to ingest document' }, { status: 500 });
   }
 }

@@ -1,3 +1,5 @@
+import type { KnowledgeCitation } from '@victor/shared';
+
 export interface ChatSseFrame {
   chunk?: string;
   done?: boolean;
@@ -8,6 +10,7 @@ export interface ChatSseFrame {
   requiresSetup?: boolean;
   memoriesCount?: number;
   knowledgeCount?: number;
+  citations?: KnowledgeCitation[];
   metrics?: {
     provider?: string;
     model?: string;

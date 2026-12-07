@@ -12,6 +12,9 @@ import {
   MEMORY_CATEGORIES,
   MEMORY_IMPORTANCES,
   MEMORY_PROVENANCES,
+  formatProjectSourceRef,
+  normalizeProjectTag,
+  parseProjectTag,
 } from '@victor/shared';
 
 export interface CreateMemoryBody {
@@ -22,6 +25,7 @@ export interface CreateMemoryBody {
   confidence?: number;
   source?: string;
   sourceRef?: string;
+  projectTag?: string;
 }
 
 /**
@@ -59,6 +63,7 @@ export async function GET(request: NextRequest) {
     const categoryParam = searchParams.get('category');
     const importanceParam = searchParams.get('importance');
     const searchParam = searchParams.get('search');
+    const projectParam = searchParams.get('project');
     const limitParam = searchParams.get('limit');
 
     const limit = limitParam ? Math.min(Math.max(1, parseInt(limitParam, 10) || 50), 100) : 50;
@@ -83,6 +88,11 @@ export async function GET(request: NextRequest) {
       if (MEMORY_IMPORTANCES.includes(importanceParam as MemoryImportance)) {
         memories = memories.filter((m) => m.importance === importanceParam);
       }
+    }
+
+    if (projectParam && projectParam.trim().length > 0) {
+      const normalized = normalizeProjectTag(projectParam);
+      memories = memories.filter((m) => parseProjectTag(m.sourceRef) === normalized);
     }
 
     // Sort by importance weighting + recency
@@ -135,7 +145,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { content, category, importance, source, provenance, confidence, sourceRef } = body;
+    const { content, category, importance, source, provenance, confidence, sourceRef, projectTag } = body;
 
     if (!content || typeof content !== 'string' || content.trim().length === 0) {
       return NextResponse.json(
@@ -183,6 +193,10 @@ export async function POST(request: NextRequest) {
       ? await embedder.embedText(content).catch(() => null)
       : null;
 
+    const resolvedSourceRef = projectTag?.trim()
+      ? formatProjectSourceRef(projectTag)
+      : sourceRef;
+
     const createdMemory = await memoryManager.save(
       content,
       category,
@@ -191,7 +205,7 @@ export async function POST(request: NextRequest) {
         source: source ?? 'user',
         provenance: provenance ?? 'user_stated',
         confidence: confidence ?? 1.0,
-        sourceRef,
+        sourceRef: resolvedSourceRef,
         embedding: emb?.vector,
         embeddingModel: emb?.model,
         embeddingVersion: emb?.version,

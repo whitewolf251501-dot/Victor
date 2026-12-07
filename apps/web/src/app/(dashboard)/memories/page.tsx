@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Memory, MemoryCategory, MemoryImportance } from '@victor/shared';
-import { MEMORY_CATEGORIES, MEMORY_IMPORTANCES } from '@victor/shared';
+import { MEMORY_CATEGORIES, MEMORY_IMPORTANCES, parseProjectTag } from '@victor/shared';
 
 const IMPORTANCE_COLORS: Record<MemoryImportance, string> = {
   critical: 'border-red-500/40 bg-red-500/10 text-red-400',
@@ -16,6 +16,9 @@ export default function MemoriesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [projectFilter, setProjectFilter] = useState('');
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [isConsolidating, setIsConsolidating] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
 
   // Modal state
@@ -27,14 +30,18 @@ export default function MemoriesPage() {
   const [formContent, setFormContent] = useState('');
   const [formCategory, setFormCategory] = useState<MemoryCategory>('fact');
   const [formImportance, setFormImportance] = useState<MemoryImportance>('medium');
+  const [formProjectTag, setFormProjectTag] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Fetch memories from API
-  const fetchMemories = async () => {
+  const fetchMemories = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/victor/memories?limit=100');
+      const qs = projectFilter.trim()
+        ? `?limit=100&project=${encodeURIComponent(projectFilter.trim())}`
+        : '?limit=100';
+      const res = await fetch(`/api/victor/memories${qs}`);
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || 'Failed to retrieve memories.');
@@ -47,11 +54,41 @@ export default function MemoriesPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [projectFilter]);
 
   useEffect(() => {
     fetchMemories();
-  }, []);
+  }, [fetchMemories]);
+
+  const handleConsolidateDuplicates = async () => {
+    setIsConsolidating(true);
+    setStatusNotice(null);
+    try {
+      const res = await fetch('/api/victor/memories/consolidate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun: false }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Consolidation failed.');
+      const merged = data.report?.mergedCount ?? 0;
+      const scanned = data.report?.scanned ?? 0;
+      setStatusNotice(
+        merged > 0
+          ? `Consolidated ${merged} duplicate memories across ${scanned} entries.`
+          : `Scanned ${scanned} memories — no duplicate clusters found.`
+      );
+      if (merged > 0) await fetchMemories();
+    } catch (err: unknown) {
+      setStatusNotice(err instanceof Error ? err.message : 'Consolidation failed.');
+    } finally {
+      setIsConsolidating(false);
+    }
+  };
+
+  const handleExportMemories = () => {
+    window.open('/api/victor/memories?export=json', '_blank', 'noopener,noreferrer');
+  };
 
   // Filter memories via search
   const filteredMemories = useMemo(() => {
@@ -97,6 +134,7 @@ export default function MemoriesPage() {
           category: formCategory,
           importance: formImportance,
           source: 'manual_ui',
+          projectTag: formProjectTag.trim() || undefined,
         }),
       });
 
@@ -189,21 +227,48 @@ export default function MemoriesPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFormContent('');
-            setFormCategory('fact');
-            setFormImportance('medium');
-            setIsAddModalOpen(true);
-          }}
-          className="px-4 py-2 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm shadow-sky-500/20"
-        >
-          <span>+ INJECT MEMORY</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isConsolidating}
+            onClick={handleConsolidateDuplicates}
+            className="px-3 py-2 rounded bg-[#1a1a24] hover:bg-[#252533] border border-[#2a2a3a] text-slate-300 text-xs font-mono disabled:opacity-50"
+          >
+            {isConsolidating ? 'Consolidating...' : 'Consolidate Duplicates'}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportMemories}
+            className="px-3 py-2 rounded bg-[#1a1a24] hover:bg-[#252533] border border-[#2a2a3a] text-slate-300 text-xs font-mono"
+          >
+            Export JSON
+          </button>
+          <button
+            onClick={() => {
+              setFormContent('');
+              setFormCategory('fact');
+              setFormImportance('medium');
+              setFormProjectTag('');
+              setIsAddModalOpen(true);
+            }}
+            className="px-4 py-2 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm shadow-sky-500/20"
+          >
+            <span>+ INJECT MEMORY</span>
+          </button>
+        </div>
       </div>
 
-      {/* Search & Statistics Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      {statusNotice && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs flex items-center justify-between">
+          <span>{statusNotice}</span>
+          <button type="button" onClick={() => setStatusNotice(null)} className="text-slate-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Search & Project Filter Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
         <div className="sm:col-span-2 relative">
           <input
             type="text"
@@ -220,6 +285,15 @@ export default function MemoriesPage() {
               ✕
             </button>
           )}
+        </div>
+        <div>
+          <input
+            type="text"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+            placeholder="Project tag filter (optional)"
+            className="w-full px-3.5 py-2.5 rounded-lg bg-[#161b22] border border-[#2a2a3a] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500/60"
+          />
         </div>
         <div className="flex items-center justify-between px-4 py-2.5 rounded-lg bg-[#111118] border border-[#2a2a3a] text-xs text-slate-400">
           <span>Total Recorded:</span>
@@ -322,6 +396,11 @@ export default function MemoriesPage() {
                             >
                               {mem.importance}
                             </span>
+                            {parseProjectTag(mem.sourceRef) && (
+                              <span className="px-2 py-0.5 rounded border border-purple-500/40 bg-purple-500/10 text-purple-300 font-semibold">
+                                project:{parseProjectTag(mem.sourceRef)}
+                              </span>
+                            )}
                             <span className="text-slate-500">
                               Source: {mem.source || 'system'}
                             </span>
@@ -419,6 +498,21 @@ export default function MemoriesPage() {
                   </select>
                 </div>
               </div>
+
+              {!editingMemory && (
+                <div>
+                  <label className="block text-slate-400 uppercase tracking-wider mb-1.5">
+                    Project Tag (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={formProjectTag}
+                    onChange={(e) => setFormProjectTag(e.target.value)}
+                    placeholder="e.g. victor-mvp or finance-bot"
+                    className="w-full px-3 py-2 rounded bg-[#161b22] border border-[#2a2a3a] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2a2a3a]">
                 <button

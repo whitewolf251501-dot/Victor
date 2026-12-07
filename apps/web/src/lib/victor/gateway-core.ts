@@ -9,6 +9,7 @@ import {
   ContextAssembler,
   ConversationManager,
   ConversationSummarizer,
+  WorkingMemoryExtractor,
   retrieveRelevantMemories,
   buildSystemPrompt,
   type ModelProvider,
@@ -200,8 +201,16 @@ export async function assembleIntelligenceContext(params: {
   embedder?: MultiProviderEmbeddingService;
   imageAttachment?: { mimeType: 'image/jpeg' | 'image/png'; base64Data: string };
   promptConfig?: Partial<PromptConfiguration>;
+  projectTag?: string;
 }) {
-  const { supabase, ownerId, ownerName, query, conversationId, deviceType, recentMessages, embedder, imageAttachment, promptConfig } = params;
+  const { supabase, ownerId, ownerName, query, conversationId, deviceType, recentMessages, embedder, imageAttachment, promptConfig, projectTag } = params;
+
+  const workingMemory = WorkingMemoryExtractor.extractFromTurns({
+    conversationId,
+    recentMessages,
+    currentQuery: query,
+  });
+  const effectiveProjectTag = projectTag?.trim() || workingMemory.activeProject;
 
   let queryEmbedding: number[] | undefined;
   if (embedder?.isConfigured()) {
@@ -213,10 +222,17 @@ export async function assembleIntelligenceContext(params: {
   const convManager = new ConversationManager(supabase);
 
   const [relevantMemories, knowledgeResults, latestSummary] = await Promise.all([
-    retrieveRelevantMemories(supabase, ownerId, query, 10, queryEmbedding),
-    retriever.searchKnowledge(ownerId, query, { limit: 5, queryEmbedding }),
+    retrieveRelevantMemories(supabase, ownerId, query, 10, queryEmbedding, effectiveProjectTag),
+    retriever.searchKnowledge(ownerId, query, {
+      limit: 5,
+      queryEmbedding,
+      includeDocumentMetadata: true,
+    }),
     convManager.getLatestSummary(conversationId, ownerId).catch(() => null),
   ]);
+
+  const citations = HybridRetriever.toCitations(knowledgeResults);
+  const workingBlock = WorkingMemoryExtractor.formatBlock(workingMemory);
 
   const combinedContext = HybridRetriever.formatBoundedContext(
     relevantMemories,
@@ -250,6 +266,10 @@ export async function assembleIntelligenceContext(params: {
     ? `${assembled.systemPrompt}\n\n## Previous Conversation Summary\n${assembled.summaryBlock}`
     : assembled.systemPrompt;
 
+  if (workingBlock) {
+    finalSystemPrompt += `\n\n## Active Session Working Memory\n${workingBlock}`;
+  }
+
   const hasScreenContext =
     imageAttachment !== undefined ||
     query.includes('[CURRENT APP:') ||
@@ -279,6 +299,8 @@ export async function assembleIntelligenceContext(params: {
     messages: modelMessages,
     memoriesCount: relevantMemories.length,
     knowledgeCount: knowledgeResults.length,
+    citations,
+    workingMemory,
   };
 }
 

@@ -126,6 +126,8 @@ export default function MobileLandscapeDashboard() {
   const [isSearchingRag, setIsSearchingRag] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState('');
   const [newDocContent, setNewDocContent] = useState('');
+  const [docProjectTag, setDocProjectTag] = useState('');
+  const [uploadDocStatus, setUploadDocStatus] = useState<string | null>(null);
   const [isIngestingDoc, setIsIngestingDoc] = useState(false);
 
   // Tools & Actions states
@@ -520,12 +522,13 @@ export default function MobileLandscapeDashboard() {
     }
   };
 
-  // Ingest Knowledge Document
+  // Ingest Knowledge Document (JSON text)
   const handleIngestDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDocTitle.trim() || !newDocContent.trim() || isIngestingDoc) return;
 
     setIsIngestingDoc(true);
+    setUploadDocStatus(null);
     try {
       const res = await fetch('/api/victor/knowledge', {
         method: 'POST',
@@ -533,15 +536,53 @@ export default function MobileLandscapeDashboard() {
         body: JSON.stringify({
           title: newDocTitle.trim(),
           content: newDocContent.trim(),
+          projectTag: docProjectTag.trim() || undefined,
           source: 'manual_control_deck',
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setNewDocTitle('');
         setNewDocContent('');
+        setDocProjectTag('');
+        setUploadDocStatus(data.message || 'Document indexed cleanly.');
         refreshMasterData();
+      } else {
+        setUploadDocStatus(data.error || 'Document indexing failed.');
       }
     } finally {
+      setIsIngestingDoc(false);
+    }
+  };
+
+  // Ingest Knowledge File (multipart/form-data)
+  const handleUploadKnowledgeFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || isIngestingDoc) return;
+
+    setIsIngestingDoc(true);
+    setUploadDocStatus(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (newDocTitle.trim()) formData.append('title', newDocTitle.trim());
+      if (docProjectTag.trim()) formData.append('projectTag', docProjectTag.trim());
+
+      const res = await fetch('/api/victor/knowledge', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setNewDocTitle('');
+        setDocProjectTag('');
+        setUploadDocStatus(data.message || `Uploaded '${file.name}'.`);
+        refreshMasterData();
+      } else {
+        setUploadDocStatus(data.error || 'File upload indexing failed.');
+      }
+    } finally {
+      e.target.value = '';
       setIsIngestingDoc(false);
     }
   };
@@ -1104,16 +1145,37 @@ export default function MobileLandscapeDashboard() {
               )}
             </div>
 
-            {/* Ingest New Document Form */}
-            <form onSubmit={handleIngestDoc} className="p-4 rounded-xl bg-[#0a121e] border border-[#1b2a40] space-y-2">
-              <span className="text-xs font-mono font-bold text-white uppercase">Ingest Knowledge Text</span>
-              <input
-                type="text"
-                value={newDocTitle}
-                onChange={(e) => setNewDocTitle(e.target.value)}
-                placeholder="Document Title (e.g., 'Victor Noctis Mission Brief')"
-                className="w-full px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white outline-none focus:border-[#20caff]"
-              />
+            {/* Ingest New Document Form + File Upload */}
+            <form onSubmit={handleIngestDoc} className="p-4 rounded-xl bg-[#0a121e] border border-[#1b2a40] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold text-white uppercase">Ingest Knowledge Document or File</span>
+                <label className="px-3 py-1 rounded-lg bg-[#162235] hover:bg-[#1e314d] border border-[#2a4060] text-[11px] font-mono text-[#20caff] cursor-pointer">
+                  <span>{isIngestingDoc ? 'Uploading...' : '+ Upload .txt/.md/.json/.csv'}</span>
+                  <input
+                    type="file"
+                    accept=".txt,.md,.markdown,.json,.csv,.log,.yaml,.yml,.ts,.tsx,.js,.py,.kt,.sql"
+                    onChange={handleUploadKnowledgeFile}
+                    disabled={isIngestingDoc}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={newDocTitle}
+                  onChange={(e) => setNewDocTitle(e.target.value)}
+                  placeholder="Document Title (optional for file upload)"
+                  className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white outline-none focus:border-[#20caff]"
+                />
+                <input
+                  type="text"
+                  value={docProjectTag}
+                  onChange={(e) => setDocProjectTag(e.target.value)}
+                  placeholder="Project tag (optional)"
+                  className="px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white outline-none focus:border-[#20caff]"
+                />
+              </div>
               <textarea
                 value={newDocContent}
                 onChange={(e) => setNewDocContent(e.target.value)}
@@ -1121,13 +1183,18 @@ export default function MobileLandscapeDashboard() {
                 rows={3}
                 className="w-full px-3 py-1.5 rounded-lg bg-[#070b12] border border-[#1b2a40] text-xs text-white outline-none focus:border-[#20caff]"
               />
-              <button
-                type="submit"
-                disabled={isIngestingDoc || !newDocTitle.trim() || !newDocContent.trim()}
-                className="px-3.5 py-1.5 rounded-lg bg-[#20caff] text-[#03101b] font-bold text-xs hover:bg-[#38d4ff] disabled:opacity-40 transition-all"
-              >
-                {isIngestingDoc ? 'Ingesting...' : 'Index Document'}
-              </button>
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="submit"
+                  disabled={isIngestingDoc || !newDocTitle.trim() || !newDocContent.trim()}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#20caff] text-[#03101b] font-bold text-xs hover:bg-[#38d4ff] disabled:opacity-40 transition-all"
+                >
+                  {isIngestingDoc ? 'Ingesting...' : 'Index Document'}
+                </button>
+                {uploadDocStatus && (
+                  <span className="text-[11px] font-mono text-sky-300 truncate">{uploadDocStatus}</span>
+                )}
+              </div>
             </form>
           </div>
         )}

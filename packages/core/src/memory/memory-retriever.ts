@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Memory, MemoryImportance } from '@victor/shared';
+import { normalizeProjectTag, parseProjectTag, type Memory, type MemoryImportance } from '@victor/shared';
 import { HybridRetriever } from './hybrid-retriever';
 
 const IMPORTANCE_WEIGHTS: Record<MemoryImportance, number> = {
@@ -61,7 +61,8 @@ export async function retrieveRelevantMemories(
   ownerId: string,
   query: string,
   limit: number = 10,
-  queryEmbedding?: number[]
+  queryEmbedding?: number[],
+  projectTag?: string
 ): Promise<Memory[]> {
   try {
     let { data, error } = await supabase
@@ -110,19 +111,24 @@ export async function retrieveRelevantMemories(
       const hasVec = Boolean(queryEmbedding && queryEmbedding.length > 0 && storedVec && storedVec.length === queryEmbedding.length);
       const vecScore = hasVec ? Math.max(0, HybridRetriever.cosineSimilarity(queryEmbedding!, storedVec!)) : 0;
 
-      // Weighted score: hybrid semantic+keyword+importance+recency when vectors exist
-      const combinedScore = hasVec
-        ? keywordScore * 0.3 + vecScore * 0.4 + normalizedImportance * 0.18 + recencyScore * 0.12
-        : queryTokens.length > 0
-          ? keywordScore * 0.5 + normalizedImportance * 0.3 + recencyScore * 0.2
-          : normalizedImportance * 0.6 + recencyScore * 0.4;
+      const normalizedProject = projectTag ? normalizeProjectTag(projectTag) : '';
+      const memProject = parseProjectTag(memory.sourceRef);
+      const projectBoost = normalizedProject && memProject === normalizedProject ? 0.35 : 0;
 
-      return { memory, combinedScore, keywordScore, vecScore };
+      // Weighted score: hybrid semantic+keyword+importance+recency when vectors exist
+      const combinedScore =
+        (hasVec
+          ? keywordScore * 0.3 + vecScore * 0.4 + normalizedImportance * 0.18 + recencyScore * 0.12
+          : queryTokens.length > 0
+            ? keywordScore * 0.5 + normalizedImportance * 0.3 + recencyScore * 0.2
+            : normalizedImportance * 0.6 + recencyScore * 0.4) + projectBoost;
+
+      return { memory, combinedScore, keywordScore, vecScore, projectBoost };
     });
 
     const filtered =
       queryTokens.length > 0
-        ? scored.filter((item) => item.keywordScore > 0 || item.vecScore >= 0.45)
+        ? scored.filter((item) => item.keywordScore > 0 || item.vecScore >= 0.45 || item.projectBoost > 0)
         : scored;
 
     const candidates = filtered.length > 0 ? filtered : scored;

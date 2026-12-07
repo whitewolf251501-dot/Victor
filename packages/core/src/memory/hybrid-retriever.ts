@@ -1,11 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type {
-  Memory,
-  KnowledgeChunk,
-  KnowledgeSearchResult,
-  KnowledgeDocumentId,
-  KnowledgeChunkId,
-  OwnerId,
+import {
+  normalizeProjectTag,
+  parseProjectTag,
+  type Memory,
+  type KnowledgeChunk,
+  type KnowledgeCitation,
+  type KnowledgeDocument,
+  type KnowledgeSearchResult,
+  type KnowledgeDocumentId,
+  type KnowledgeChunkId,
+  type OwnerId,
 } from '@victor/shared';
 
 export interface RetrievalWeights {
@@ -20,6 +24,8 @@ export interface HybridSearchOptions {
   minScore?: number;
   queryEmbedding?: number[];
   weights?: RetrievalWeights;
+  projectTag?: string;
+  includeDocumentMetadata?: boolean;
 }
 
 export class HybridRetriever {
@@ -121,9 +127,47 @@ export class HybridRetriever {
       return [];
     }
 
+    const docMap = new Map<string, KnowledgeDocument>();
+    if (options.includeDocumentMetadata || options.projectTag) {
+      const docIds = Array.from(new Set((chunks as any[]).map((c) => c.document_id).filter(Boolean)));
+      if (docIds.length > 0) {
+        try {
+          const { data: docs } = await this.supabase
+            .from('knowledge_documents')
+            .select('id, owner_id, title, source_uri, mime_type, content_hash, chunk_count, created_at, updated_at')
+            .eq('owner_id', ownerId)
+            .in('id', docIds);
+          if (Array.isArray(docs)) {
+            for (const d of docs as any[]) {
+              docMap.set(d.id, {
+                id: d.id as KnowledgeDocumentId,
+                ownerId: d.owner_id as OwnerId,
+                title: d.title,
+                sourceUri: d.source_uri ?? undefined,
+                mimeType: d.mime_type ?? 'text/plain',
+                contentHash: d.content_hash ?? '',
+                chunkCount: d.chunk_count ?? 0,
+                createdAt: d.created_at ?? '',
+                updatedAt: d.updated_at ?? '',
+              });
+            }
+          }
+        } catch {
+          // Ignore if mocked DB client doesn't expose knowledge_documents
+        }
+      }
+    }
+
+    const normalizedProject = options.projectTag ? normalizeProjectTag(options.projectTag) : '';
     const scoredResults: KnowledgeSearchResult[] = [];
 
     for (const row of chunks as any[]) {
+      const parentDoc = docMap.get(row.document_id);
+      if (normalizedProject && parentDoc) {
+        const docProject = parseProjectTag(parentDoc.sourceUri);
+        if (docProject !== normalizedProject) continue;
+      }
+
       const parsedEmbedding = HybridRetriever.parseEmbedding(row.embedding);
       const chunk: KnowledgeChunk = {
         id: row.id as KnowledgeChunkId,
@@ -164,6 +208,7 @@ export class HybridRetriever {
       if (combinedScore >= minScore || queryTokens.length === 0) {
         scoredResults.push({
           chunk,
+          document: parentDoc,
           score: combinedScore,
           matchType,
         });
@@ -172,6 +217,21 @@ export class HybridRetriever {
 
     scoredResults.sort((a, b) => b.score - a.score);
     return scoredResults.slice(0, limit);
+  }
+
+  public static toCitations(results: KnowledgeSearchResult[]): KnowledgeCitation[] {
+    return results.map((res) => ({
+      documentId: res.chunk.documentId,
+      documentTitle: res.document?.title || 'Indexed Document',
+      sourceUri: res.document?.sourceUri,
+      chunkIndex: res.chunk.chunkIndex,
+      score: Number(res.score.toFixed(3)),
+      matchType: res.matchType,
+      excerpt:
+        res.chunk.content.length > 180
+          ? `${res.chunk.content.slice(0, 177).trimEnd()}...`
+          : res.chunk.content,
+    }));
   }
 
   /**
@@ -187,14 +247,19 @@ export class HybridRetriever {
     if (memories.length > 0) {
       sections.push('### Verified Long-Term Memories (Read-Only Data)');
       for (const m of memories) {
-        sections.push(`- [${m.category}] ${m.content} (source: ${m.source}, confidence: ${m.confidence})`);
+        const tag = parseProjectTag(m.sourceRef);
+        const prefix = tag ? `[${m.category} | project:${tag}]` : `[${m.category}]`;
+        sections.push(`- ${prefix} ${m.content} (source: ${m.source}, confidence: ${m.confidence})`);
       }
     }
 
     if (knowledgeResults.length > 0) {
       sections.push('\n### Retrieved Knowledge Chunks (Read-Only Data)');
       for (const res of knowledgeResults) {
-        sections.push(`[Chunk ${res.chunk.chunkIndex}]: ${res.chunk.content}`);
+        const label = res.document?.title
+          ? `[${res.document.title} | Chunk ${res.chunk.chunkIndex}]`
+          : `[Chunk ${res.chunk.chunkIndex}]`;
+        sections.push(`${label}: ${res.chunk.content}`);
       }
     }
 
