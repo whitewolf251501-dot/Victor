@@ -1,0 +1,11 @@
+# VICTOR NOCTIS — ARCHITECTURAL & EXECUTION DECISION LOG
+
+| Date | Mission | Decision | Reason / Evidence |
+|---|---|---|---|
+| 2026-12-07 | Baseline | Preserve historical findings in `VICTOR_MASTER_REALITY_AUDIT.md` and append dated addenda as missions progress | Ensures complete traceability between initial reality audit (`8a91658`) and ongoing repairs. |
+| 2026-12-07 | M0.1 | Keep `Stashed changes` (`VictorLocalAssetClient` + `activateFallback2D()` + `setCompanionState()`) when resolving merge conflicts in `WolfOverlay3DView.kt` | Restores offline APK 3D WebGL rendering, WebGL context-loss recovery, and 2D canvas fallback without external CDN dependencies. |
+| 2026-12-07 | M0.3 | Keep `gemini-3.5-flash` as default Gemini model ID and update stale `'Gemini 2.0 Flash'` label in `OrbitNavigation.tsx` | Live check against `generativelanguage.googleapis.com/v1beta/models` confirmed `gemini-3.5-flash` is active while `gemini-2.0-flash` is absent. |
+| 2026-12-07 | M0.5 | Update `VicConfig.defaultWebApiUrl` fallback from `https://victor-noctis.vercel.app` to `https://web-kappa-three-yxcipefm7j.vercel.app` | Live probe showed `victor-noctis.vercel.app` lacks Supabase env vars (redirects to `/setup`), whereas `web-kappa-three-yxcipefm7j.vercel.app` is live and enforcing auth (`401`). |
+| 2026-12-07 | M0.6 | Enforce atomic conditional `UPDATE` (`consumed_at IS NULL AND denied_at IS NULL`) in `ApprovalManager` and route `/api/victor/chat` + `/api/victor/tools` device approvals through `consumeApproval()` | Eliminates TOCTOU replay window across concurrent stateless serverless requests while remaining compatible with existing mock tests. |
+| 2026-12-07 | M0.6 | Align `vic.app.launch` to L3 (`requiresApprovalToken = true`) in `DeviceActionExecutor` and remove offline auto-execution from `OfflineDirectiveFallback.kt` | Matches `BUILTIN_CAPABILITIES` (`authorityLevel: 3`) and enforces consistent "approval before sensitive actions" across online and offline paths. |
+| 2026-12-07 | M0.7 | Standardize cookie + Bearer JWT authentication via `authenticateRequest()` across `/api/devices*`, `/api/plans`, `/api/tasks`, `/api/victor/profile`, and `/api/settings/active-provider` | Ensures Android/laptop/API clients using `Authorization: Bearer <token>` can access all operational API routes consistently. |

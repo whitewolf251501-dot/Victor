@@ -178,11 +178,17 @@ export async function POST(request: NextRequest) {
       }
 
       if (DEVICE_CAPABILITIES.has(pending.capability_id)) {
-        await supabase
-          .from('pending_approvals')
-          .update({ consumed_at: new Date().toISOString() })
-          .eq('token', token)
-          .eq('owner_id', user.id);
+        const consumed = await authorityEngine.getApprovalManager().consumeApproval(
+          token,
+          user.id as OwnerId,
+          pending.params
+        );
+        if (!consumed.success) {
+          return NextResponse.json(
+            { status: 'failed', error: consumed.reason || 'Approval token already consumed.' },
+            { status: 409 }
+          );
+        }
         return NextResponse.json({
           status: 'dispatched',
           capabilityId: pending.capability_id,

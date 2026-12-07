@@ -43,6 +43,7 @@ data class DeviceExecutionResult(
  */
 object DeviceExecutionPolicy {
     private val L3_CAPABILITIES = setOf(
+        "vic.app.launch",
         "vic.call.make",
         "vic.message.send",
         "vic.file.write",
@@ -651,7 +652,18 @@ class DeviceActionExecutor(private val context: Context) {
             .build()
 
         manager.notify(notifId, notif)
-        val active = manager.activeNotifications.any { it.id == notifId }
+        var active = manager.activeNotifications.any { it.id == notifId }
+        if (!active) {
+            for (attempt in 0 until 3) {
+                try {
+                    Thread.sleep(40)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                active = manager.activeNotifications.any { it.id == notifId }
+                if (active) break
+            }
+        }
 
         return DeviceExecutionResult(
             executionId = executionId,

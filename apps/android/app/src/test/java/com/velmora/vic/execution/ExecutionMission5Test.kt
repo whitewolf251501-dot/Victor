@@ -11,12 +11,14 @@ class ExecutionMission5Test {
 
     @Test
     fun `l3 capabilities require explicit approval token before execution`() {
+        assertTrue(DeviceExecutionPolicy.requiresApprovalToken("vic.app.launch", null))
         assertTrue(DeviceExecutionPolicy.requiresApprovalToken("vic.call.make", null))
         assertTrue(DeviceExecutionPolicy.requiresApprovalToken("vic.message.send", "   "))
         assertTrue(DeviceExecutionPolicy.requiresApprovalToken("vic.file.write", ""))
         assertTrue(DeviceExecutionPolicy.requiresApprovalToken("vic.screen.interact", null))
+        assertFalse(DeviceExecutionPolicy.requiresApprovalToken("vic.app.launch", "tok-123"))
         assertFalse(DeviceExecutionPolicy.requiresApprovalToken("vic.call.make", "tok-123"))
-        assertFalse(DeviceExecutionPolicy.requiresApprovalToken("vic.app.launch", null))
+        assertFalse(DeviceExecutionPolicy.requiresApprovalToken("vic.reminder.set", null))
         assertFalse(DeviceExecutionPolicy.requiresApprovalToken("vic.device.info", null))
     }
 

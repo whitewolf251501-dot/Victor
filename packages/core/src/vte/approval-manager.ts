@@ -294,10 +294,31 @@ export class ApprovalManager {
     }
 
     const confirmedAt = new Date().toISOString();
-    await this.supabase
+    const updateQuery = this.supabase
       .from('pending_approvals')
-      .update({ confirmed_at: confirmedAt })
-      .eq('token', token);
+      .update({ confirmed_at: confirmedAt }) as any;
+
+    const filteredUpdate =
+      typeof updateQuery.is === 'function'
+        ? updateQuery
+            .is('confirmed_at', null)
+            .is('denied_at', null)
+            .is('consumed_at', null)
+            .eq('token', token)
+            .eq('owner_id', ownerId)
+        : updateQuery.eq('token', token).eq('owner_id', ownerId);
+
+    const updateRes =
+      typeof filteredUpdate.select === 'function'
+        ? await filteredUpdate.select('token')
+        : await filteredUpdate;
+
+    if (updateRes?.error) {
+      return { success: false, reason: updateRes.error.message };
+    }
+    if (Array.isArray(updateRes?.data) && updateRes.data.length === 0) {
+      return { success: false, reason: 'Approval has already been resolved.' };
+    }
 
     return {
       success: true,
@@ -357,11 +378,30 @@ export class ApprovalManager {
     const nowIso = new Date().toISOString();
     const confirmedAt = data.confirmed_at ?? nowIso;
 
-    await this.supabase
+    const updateQuery = this.supabase
       .from('pending_approvals')
-      .update({ confirmed_at: confirmedAt, consumed_at: nowIso })
-      .eq('token', token)
-      .eq('owner_id', ownerId);
+      .update({ confirmed_at: confirmedAt, consumed_at: nowIso }) as any;
+
+    const filteredUpdate =
+      typeof updateQuery.is === 'function'
+        ? updateQuery
+            .is('consumed_at', null)
+            .is('denied_at', null)
+            .eq('token', token)
+            .eq('owner_id', ownerId)
+        : updateQuery.eq('token', token).eq('owner_id', ownerId);
+
+    const updateRes =
+      typeof filteredUpdate.select === 'function'
+        ? await filteredUpdate.select('token')
+        : await filteredUpdate;
+
+    if (updateRes?.error) {
+      return { success: false, reason: updateRes.error.message };
+    }
+    if (Array.isArray(updateRes?.data) && updateRes.data.length === 0) {
+      return { success: false, reason: 'Approval token has already been consumed or denied.' };
+    }
 
     return {
       success: true,
@@ -402,10 +442,31 @@ export class ApprovalManager {
       return { success: false, reason: 'Approval already resolved.' };
     }
 
-    await this.supabase
+    const denyQuery = this.supabase
       .from('pending_approvals')
-      .update({ denied_at: new Date().toISOString() })
-      .eq('token', token);
+      .update({ denied_at: new Date().toISOString() }) as any;
+
+    const filteredDeny =
+      typeof denyQuery.is === 'function'
+        ? denyQuery
+            .is('confirmed_at', null)
+            .is('denied_at', null)
+            .is('consumed_at', null)
+            .eq('token', token)
+            .eq('owner_id', ownerId)
+        : denyQuery.eq('token', token).eq('owner_id', ownerId);
+
+    const denyRes =
+      typeof filteredDeny.select === 'function'
+        ? await filteredDeny.select('token')
+        : await filteredDeny;
+
+    if (denyRes?.error) {
+      return { success: false, reason: denyRes.error.message };
+    }
+    if (Array.isArray(denyRes?.data) && denyRes.data.length === 0) {
+      return { success: false, reason: 'Approval already resolved.' };
+    }
 
     return { success: true };
   }

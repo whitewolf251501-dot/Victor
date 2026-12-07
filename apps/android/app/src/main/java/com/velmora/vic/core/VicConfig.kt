@@ -37,7 +37,7 @@ object VicConfig {
         } else if (isEmulator) {
             "http://10.0.2.2:3000"
         } else {
-            "https://victor-noctis.vercel.app"
+            "https://web-kappa-three-yxcipefm7j.vercel.app"
         }
 
     val webApiUrl: String

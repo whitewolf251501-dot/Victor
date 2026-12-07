@@ -155,38 +155,6 @@ class WolfOverlay3DView @JvmOverloads constructor(
         wv.loadUrl("${VictorLocalAssetClient.ASSET_BASE_URL}companion/wolf_scene.html")
     }
 
-<<<<<<< Updated upstream
-    private fun loadThreeScene() {
-        val baseUrl = VicConfig.defaultWebApiUrl
-        val html = """
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-              <style>
-                * { margin: 0; padding: 0; box-sizing: border-box; }
-                html, body {
-                  width: 100%;
-                  height: 100%;
-                  overflow: hidden;
-                  background-color: transparent !important;
-                }
-                canvas {
-                  width: 100% !important;
-                  height: 100% !important;
-                  display: block;
-                  background: transparent !important;
-                  pointer-events: none;
-                }
-              </style>
-              <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-              <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-            </head>
-            <body>
-              <script>
-                let scene, camera, renderer, mixer, clock, activeAction;
-                const actions = {};
-=======
     private fun activateFallback2D() {
         loadingSpinner.visibility = View.GONE
         webView?.visibility = View.INVISIBLE
@@ -194,7 +162,6 @@ class WolfOverlay3DView @JvmOverloads constructor(
         fallback2DView.setState(currentState)
         CompanionStateController.setRenderMode(CompanionRenderMode.TWO_D_FALLBACK)
     }
->>>>>>> Stashed changes
 
     private fun recoverFromCrash() {
         activateFallback2D()
@@ -215,108 +182,6 @@ class WolfOverlay3DView @JvmOverloads constructor(
         }, 2500)
     }
 
-<<<<<<< Updated upstream
-                  camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
-                  camera.position.set(0, 0.35, 3.8);
-
-                  renderer = new THREE.WebGLRenderer({
-                    alpha: true,
-                    antialias: true,
-                    powerPreference: 'high-performance'
-                  });
-                  renderer.setClearColor(0x000000, 0);
-                  renderer.setSize(window.innerWidth, window.innerHeight);
-                  renderer.setPixelRatio(window.devicePixelRatio || 1);
-                  document.body.appendChild(renderer.domElement);
-
-                  // Cyberpunk lighting
-                  const ambient = new THREE.AmbientLight(0xd0e8ff, 1.4);
-                  scene.add(ambient);
-
-                  const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-                  keyLight.position.set(2, 4, 3);
-                  scene.add(keyLight);
-
-                  const cyanRim = new THREE.PointLight(0x00f0ff, 25, 8);
-                  cyanRim.position.set(-2, 1.5, 2);
-                  scene.add(cyanRim);
-
-                  const loader = new THREE.GLTFLoader();
-                  const modelUrls = [
-                    '$baseUrl/retargeted_animations.glb',
-                    '$baseUrl/models/wolf.glb'
-                  ];
-
-                  function tryLoad(index) {
-                    if (index >= modelUrls.length) return;
-                    loader.load(
-                      modelUrls[index],
-                      function(gltf) {
-                        const model = gltf.scene;
-                        const box = new THREE.Box3().setFromObject(model);
-                        const size = box.getSize(new THREE.Vector3());
-                        const center = box.getCenter(new THREE.Vector3());
-                        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-                        const scale = 2.4 / maxDim;
-
-                        model.scale.set(scale, scale, scale);
-                        model.position.set(-center.x * scale, -box.min.y * scale - 1.25, -center.z * scale);
-                        scene.add(model);
-
-                        mixer = new THREE.AnimationMixer(model);
-                        gltf.animations.forEach(function(clip) {
-                          actions[clip.name] = mixer.clipAction(clip);
-                        });
-
-                        playAnimation('Idle_A');
-                      },
-                      undefined,
-                      function() {
-                        tryLoad(index + 1);
-                      }
-                    );
-                  }
-
-                  tryLoad(0);
-                  animate();
-                }
-
-                function playAnimation(name) {
-                  if (!mixer) return;
-                  let target = actions[name];
-                  if (!target) {
-                    const key = Object.keys(actions).find(function(k) {
-                      return k.toLowerCase().includes(name.toLowerCase());
-                    });
-                    if (key) target = actions[key];
-                  }
-                  if (!target) {
-                    target = actions['Idle_A'] || actions[Object.keys(actions)[0]];
-                  }
-                  if (target && target !== activeAction) {
-                    if (activeAction) activeAction.fadeOut(0.3);
-                    target.reset().fadeIn(0.3).play();
-                    activeAction = target;
-                  }
-                }
-
-                window.setVictorAnimation = playAnimation;
-
-                function animate() {
-                  requestAnimationFrame(animate);
-                  const delta = clock ? clock.getDelta() : 0.016;
-                  if (mixer) mixer.update(delta);
-                  renderer.render(scene, camera);
-                }
-
-                init();
-              </script>
-            </body>
-            </html>
-        """.trimIndent()
-
-        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
-=======
     fun setCompanionState(state: CompanionState) {
         currentState = state
         fallback2DView.setState(state)
@@ -326,7 +191,6 @@ class WolfOverlay3DView @JvmOverloads constructor(
         } else {
             pendingState = stateKey
         }
->>>>>>> Stashed changes
     }
 
     fun setState(state: Companion3DState) {

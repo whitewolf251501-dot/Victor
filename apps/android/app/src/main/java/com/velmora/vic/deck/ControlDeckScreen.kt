@@ -186,7 +186,7 @@ fun ControlDeckScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Verify Next.js is running (adb reverse tcp:3000 tcp:3000)\n$loadError",
+                        text = "Unable to reach Victor Control Deck ($dashboardUrl).\nCheck network connectivity or update Gateway URL in Settings.\n$loadError",
                         color = Color.LightGray,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp

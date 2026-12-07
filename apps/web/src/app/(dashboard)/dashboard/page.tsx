@@ -149,6 +149,35 @@ export default function MobileLandscapeDashboard() {
   const [wakeWordEnabled, setWakeWordEnabled] = useState(true);
   const [companionScale, setCompanionScale] = useState(1.0);
 
+  // Sync URL hash (e.g. /dashboard#tools) to activeSection
+  useEffect(() => {
+    const syncHash = () => {
+      const hash = window.location.hash.replace('#', '').toLowerCase();
+      if (!hash) return;
+      const hashMap: Record<string, SectionId> = {
+        command: 'command',
+        intelligence: 'intelligence',
+        conversations: 'conversations',
+        memory: 'memory',
+        knowledge: 'knowledge',
+        research: 'knowledge',
+        database: 'database',
+        tools: 'tools',
+        security: 'security',
+        integrations: 'integrations',
+        settings: 'settings',
+        health: 'health',
+        maintenance: 'maintenance',
+      };
+      if (hashMap[hash]) {
+        setActiveSection(hashMap[hash]);
+      }
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
   // Greetings
   useEffect(() => {
     const hour = new Date().getHours();
@@ -264,7 +293,11 @@ export default function MobileLandscapeDashboard() {
     fetch('/api/settings/api-keys')
       .then((r) => r.json())
       .then((d) => {
-        if (d && Array.isArray(d.keys)) setApiKeysList(d.keys);
+        if (d && Array.isArray(d.providers)) {
+          setApiKeysList(d.providers.filter((p: any) => p.is_configured));
+        } else if (d && Array.isArray(d.keys)) {
+          setApiKeysList(d.keys);
+        }
       })
       .catch(() => {});
   }, []);
@@ -355,9 +388,9 @@ export default function MobileLandscapeDashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider: newKeyProvider,
-          apiKey: newKeyValue.trim(),
-          modelName: newKeyModel.trim() || undefined,
-          isActive: newKeyProvider !== 'brave',
+          api_key: newKeyValue.trim(),
+          model_override: newKeyModel.trim() || null,
+          is_active: newKeyProvider !== 'brave',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -383,8 +416,11 @@ export default function MobileLandscapeDashboard() {
         body: JSON.stringify({ provider }),
       });
       const data = await res.json().catch(() => ({}));
+      const ok = Boolean(data.success ?? data.ok);
       setIntegrationFeedback(
-        data.ok ? `${provider.toUpperCase()} verified: ${data.message || 'Connected'}` : `${provider.toUpperCase()} check failed: ${data.error || 'Invalid key'}`
+        ok
+          ? `${provider.toUpperCase()} verified (${typeof data.latency_ms === 'number' ? `${data.latency_ms}ms` : 'Connected'})`
+          : `${provider.toUpperCase()} check failed: ${data.error || 'Invalid key'}`
       );
     } catch (err: any) {
       setIntegrationFeedback(err?.message || 'Provider test error.');
@@ -396,8 +432,10 @@ export default function MobileLandscapeDashboard() {
   const handleDeleteProvider = async (provider: string) => {
     setIntegrationFeedback(null);
     try {
-      const res = await fetch(`/api/settings/api-keys?provider=${encodeURIComponent(provider)}`, {
+      const res = await fetch('/api/settings/api-keys', {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
       });
       if (res.ok) {
         setIntegrationFeedback(`Removed ${provider.toUpperCase()} key.`);
@@ -982,7 +1020,9 @@ export default function MobileLandscapeDashboard() {
                           {m.category || 'fact'}
                         </span>
                         <span className="text-[10px] font-mono text-slate-500">
-                          {m.created_at ? new Date(m.created_at).toLocaleString() : 'Stored'}
+                          {m.createdAt || m.created_at
+                            ? new Date(m.createdAt || m.created_at).toLocaleString()
+                            : 'Stored'}
                         </span>
                       </div>
                       <p className="text-xs text-[#e8f2ff]">{m.content}</p>
@@ -1422,38 +1462,47 @@ export default function MobileLandscapeDashboard() {
                   No custom provider keys saved in Postgres yet. Active fallback: {activeProvider.provider || 'None configured'}.
                 </div>
               ) : (
-                apiKeysList.map((it) => (
+                apiKeysList.map((it) => {
+                  const providerId = it.provider_id || it.provider;
+                  const modelLabel = it.model_override || it.model_name;
+                  const statusLabel = it.is_active
+                    ? 'Primary Active'
+                    : it.is_verified
+                      ? 'Verified Standby'
+                      : 'Configured';
+                  return (
                   <div
-                    key={it.id || it.provider}
+                    key={it.id || providerId}
                     className="p-3 rounded-xl bg-[#0a121e] border border-[#1b2a40] flex items-center justify-between gap-2"
                   >
                     <div>
                       <div className="text-xs font-bold text-white uppercase">
-                        {it.provider} {it.model_name ? `(${it.model_name})` : ''}
+                        {it.name || providerId} {modelLabel ? `(${modelLabel})` : ''}
                       </div>
                       <span className="text-[10px] text-slate-400 font-mono">
-                        Key: {it.maskedKey || '••••••••'} · Status: {it.is_active ? 'Primary Active' : 'Standby'}
+                        Key: {it.maskedKey || '••••••••'} · Status: {statusLabel}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={testingProvider === it.provider}
-                        onClick={() => handleTestProvider(it.provider)}
+                        disabled={testingProvider === providerId}
+                        onClick={() => handleTestProvider(providerId)}
                         className="px-2.5 py-1 rounded bg-[#20caff]/15 text-[#20caff] border border-[#20caff]/30 text-[10px] font-mono"
                       >
-                        {testingProvider === it.provider ? 'Testing...' : 'Test'}
+                        {testingProvider === providerId ? 'Testing...' : 'Test'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteProvider(it.provider)}
+                        onClick={() => handleDeleteProvider(providerId)}
                         className="px-2.5 py-1 rounded bg-red-500/15 text-red-400 border border-red-500/30 text-[10px] font-mono"
                       >
                         Remove
                       </button>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

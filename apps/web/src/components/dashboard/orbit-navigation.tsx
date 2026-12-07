@@ -29,7 +29,7 @@ export interface OrbitItem {
 
 const DEFAULT_ORBIT_ITEMS: OrbitItem[] = [
   { id: 'command', label: 'COMMAND DECK', subtitle: 'HUD & Voice Core', icon: Activity },
-  { id: 'intelligence', label: 'NEURAL CORE', subtitle: 'Gemini 2.0 Flash', icon: Sparkles },
+  { id: 'intelligence', label: 'NEURAL CORE', subtitle: 'Gemini 3.5 Flash', icon: Sparkles },
   { id: 'conversations', label: 'WORKSPACE', subtitle: 'Conversation Stream', icon: Bot },
   { id: 'memory', label: 'MEMORY BANK', subtitle: 'Vector Memory Store', icon: Brain },
   { id: 'knowledge', label: 'KNOWLEDGE / RAG', subtitle: 'Brave & Document RAG', icon: FileText },

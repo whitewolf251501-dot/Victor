@@ -46,11 +46,6 @@ class SecurityMission7Test {
 
     @Test
     fun `offline directive fallback permits only safe L0-L2 local intents and blocks L3`() {
-        val appIntent = OfflineDirectiveFallback.parseSafeLocalAction("open WhatsApp")
-        assertNotNull(appIntent)
-        assertEquals("vic.app.launch", appIntent?.capabilityId)
-        assertEquals("WhatsApp", appIntent?.target)
-
         val batteryIntent = OfflineDirectiveFallback.parseSafeLocalAction("check battery level")
         assertNotNull(batteryIntent)
         assertEquals("vic.device.info", batteryIntent?.capabilityId)
@@ -60,7 +55,8 @@ class SecurityMission7Test {
         assertEquals("vic.reminder.set", reminderIntent?.capabilityId)
         assertEquals("7:30 pm", reminderIntent?.params?.get("time"))
 
-        // Consequential L3 operations must NEVER bypass approval via offline fallback
+        // Consequential L3 operations (including app launch) must NEVER bypass approval via offline fallback
+        assertNull(OfflineDirectiveFallback.parseSafeLocalAction("open WhatsApp"))
         assertNull(OfflineDirectiveFallback.parseSafeLocalAction("call +919876543210"))
         assertNull(OfflineDirectiveFallback.parseSafeLocalAction("send message to Mom saying hi"))
         assertNull(OfflineDirectiveFallback.parseSafeLocalAction("write to secret.txt"))

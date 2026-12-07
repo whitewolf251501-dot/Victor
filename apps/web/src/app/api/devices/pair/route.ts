@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { DeviceRegistry, PairingProtocol } from '@victor/core';
+import { authenticateRequest } from '@/lib/victor/gateway-core';
 import type { OwnerId, DeviceType } from '@victor/shared';
 
 export async function POST(request: NextRequest) {
@@ -25,10 +26,7 @@ export async function POST(request: NextRequest) {
 
     if (body.action === 'create') {
       // 1. Owner requests a pairing code (must be authenticated)
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const { user, error: authError } = await authenticateRequest(request, supabase);
 
       if (authError || !user) {
         return NextResponse.json({ error: 'Unauthorized: Session required to generate pairing code.' }, { status: 401 });

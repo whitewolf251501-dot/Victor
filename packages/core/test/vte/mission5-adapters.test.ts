@@ -58,9 +58,6 @@ function createStatefulMockSupabase() {
         },
         eq(col: string, val: any) {
           state.filters.push((r) => r[col] === val);
-          if (state.pendingUpdate) {
-            for (const r of applyFilters()) Object.assign(r, state.pendingUpdate);
-          }
           return chain;
         },
         is(col: string, val: any) {
@@ -83,10 +80,29 @@ function createStatefulMockSupabase() {
           const data = applyFilters().slice(0, n);
           return Promise.resolve({ data, error: null });
         },
-        maybeSingle: async () => ({ data: applyFilters()[0] ?? null, error: null }),
-        single: async () => ({ data: applyFilters()[0] ?? null, error: null }),
+        maybeSingle: async () => {
+          const matched = applyFilters();
+          if (state.pendingUpdate) {
+            for (const r of matched) Object.assign(r, state.pendingUpdate);
+            state.pendingUpdate = undefined;
+          }
+          return { data: matched[0] ?? null, error: null };
+        },
+        single: async () => {
+          const matched = applyFilters();
+          if (state.pendingUpdate) {
+            for (const r of matched) Object.assign(r, state.pendingUpdate);
+            state.pendingUpdate = undefined;
+          }
+          return { data: matched[0] ?? null, error: null };
+        },
         then(resolve: any) {
-          return Promise.resolve({ data: applyFilters(), error: null }).then(resolve);
+          const matched = applyFilters();
+          if (state.pendingUpdate) {
+            for (const r of matched) Object.assign(r, state.pendingUpdate);
+            state.pendingUpdate = undefined;
+          }
+          return Promise.resolve({ data: matched, error: null }).then(resolve);
         },
       };
       return chain;
@@ -208,6 +224,33 @@ describe('Mission 5: Real Builtin Adapters & VTE Supabase Approval Lifecycle', (
     );
     assert.equal(replay.success, false);
     assert.equal(replay.state, 'denied');
+  });
+
+  it('prevents concurrent race consumption of the same L3 approval token in Supabase', async () => {
+    const db = createStatefulMockSupabase();
+    const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);
+    const engine = new AuthorityEngine(registry, db as any);
+    const manager = engine.getApprovalManager();
+
+    const binding = await manager.createApproval({
+      ownerId: ownerCtx.ownerId,
+      capabilityId: 'vic.file.write' as any,
+      params: { file: 'race.txt', content: 'data' },
+      authorityLevel: 3,
+      riskClassification: 'consequential',
+    });
+
+    // Simulate two concurrent stateless instances attempting to consume the same token
+    const managerA = new AuthorityEngine(registry, db as any).getApprovalManager();
+    const managerB = new AuthorityEngine(registry, db as any).getApprovalManager();
+
+    const [resA, resB] = await Promise.all([
+      managerA.consumeApproval(binding.token, ownerCtx.ownerId, { file: 'race.txt', content: 'data' }),
+      managerB.consumeApproval(binding.token, ownerCtx.ownerId, { file: 'race.txt', content: 'data' }),
+    ]);
+
+    const successes = [resA.success, resB.success].filter(Boolean).length;
+    assert.equal(successes, 1, 'Exactly one concurrent consumer must succeed');
   });
 
   it('denies L4 vic.system.wipe_audit_log unconditionally', async () => {

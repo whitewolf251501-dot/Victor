@@ -573,15 +573,20 @@ export class AuthorityEngine {
     if (!this.supabase) return;
 
     try {
-      // Redact sensitive secrets from params before logging
+      // Redact sensitive secrets from params before including summary context in audit reason
       const sanitizedParams = entry.params ? sanitizePayload(entry.params) : null;
+      const sanitizedSummary = sanitizedParams
+        ? Object.keys(sanitizedParams).length > 0
+          ? ` [params: ${JSON.stringify(sanitizedParams).slice(0, 240)}]`
+          : ''
+        : '';
 
       await this.supabase.from('audit_log').insert({
         owner_id: entry.ownerId,
         capability_id: entry.capabilityId,
         authority_level: entry.authorityLevel,
         authorized: entry.authorized,
-        reason: entry.reason,
+        reason: entry.reason ? `${entry.reason}${sanitizedSummary}` : sanitizedSummary || undefined,
         device_id: entry.deviceId ?? null,
       });
     } catch {

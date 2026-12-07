@@ -24,20 +24,6 @@ object OfflineDirectiveFallback {
             )
         }
 
-        // L2: Launch installed app
-        val openMatch = Regex("""^(?:open|launch)\s+(.+)$""", RegexOption.IGNORE_CASE).find(clean)
-        if (openMatch != null) {
-            val target = openMatch.groupValues[1].trim()
-            if (target.isNotEmpty() && target.lowercase() !in setOf("settings_secret", "vault")) {
-                return ActionPayload(
-                    type = "app_launch",
-                    capabilityId = "vic.app.launch",
-                    target = target,
-                    params = mapOf("app" to target)
-                )
-            }
-        }
-
         // L2: Local alarm / calendar reminder
         val reminderMatch = Regex("""^(?:set\s+(?:a\s+)?reminder(?:\s+for|\s+to)?|remind\s+me(?:\s+to)?)\s+(.+)$""", RegexOption.IGNORE_CASE)
             .find(clean)

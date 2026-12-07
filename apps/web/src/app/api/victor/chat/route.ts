@@ -514,44 +514,47 @@ export async function POST(request: NextRequest) {
           if (!confirmed) {
             victorResponse = `Action confirmation failed for ${actionName}. The approval token may have expired or parameters changed.`;
           } else if (DEVICE_EXECUTION_CAPABILITIES.has(pending.capability_id)) {
-            const consumedAt = new Date().toISOString();
-            await supabase
-              .from('pending_approvals')
-              .update({ consumed_at: consumedAt })
-              .eq('token', pending.token)
-              .eq('owner_id', user.id);
-
-            const executionId = crypto.randomUUID() as ExecutionId;
-            await authorityEngine.recordExecution(
+            const consumed = await authorityEngine.getApprovalManager().consumeApproval(
+              pending.token,
               user.id as OwnerId,
-              {
-                executionId,
-                state: 'queued',
-                authorized: true,
-                executionTimeMs: 0,
-                timestamps: { requestedAt: consumedAt },
-                evidence: {
-                  verified: false,
-                  verificationLevel: 'none',
-                  timestamp: consumedAt,
-                  verifier: 'device-dispatch',
-                  notes: 'Approved by owner; awaiting device execution receipt.',
+              pending.params
+            );
+            if (!consumed.success) {
+              victorResponse = `Action confirmation rejected for ${actionName}: ${consumed.reason || 'Approval token already consumed.'}`;
+            } else {
+              const consumedAt = consumed.binding?.consumedAt ?? new Date().toISOString();
+              const executionId = crypto.randomUUID() as ExecutionId;
+              await authorityEngine.recordExecution(
+                user.id as OwnerId,
+                {
+                  executionId,
+                  state: 'queued',
+                  authorized: true,
+                  executionTimeMs: 0,
+                  timestamps: { requestedAt: consumedAt },
+                  evidence: {
+                    verified: false,
+                    verificationLevel: 'none',
+                    timestamp: consumedAt,
+                    verifier: 'device-dispatch',
+                    notes: 'Approved by owner; awaiting device execution receipt.',
+                  },
                 },
-              },
-              pending.capability_id
-            );
+                pending.capability_id
+              );
 
-            actionPayload = buildDeviceActionEnvelope(
-              pending.capability_id,
-              executionId,
-              pending.params ?? {},
-              pending.token
-            );
+              actionPayload = buildDeviceActionEnvelope(
+                pending.capability_id,
+                executionId,
+                pending.params ?? {},
+                pending.token
+              );
 
-            victorResponse =
-              deviceType === 'android'
-                ? `Approved: ${actionName}. Executing on device and awaiting verification...`
-                : `Approved: ${actionName}. Dispatched envelope (${executionId}); Android device confirmation is required to verify completion.`;
+              victorResponse =
+                deviceType === 'android'
+                  ? `Approved: ${actionName}. Executing on device and awaiting verification...`
+                  : `Approved: ${actionName}. Dispatched envelope (${executionId}); Android device confirmation is required to verify completion.`;
+            }
           } else if (registry.getAdapter(pending.capability_id)) {
             const execRes = await capabilityInvoker.invoke(
               {
@@ -869,7 +872,13 @@ export async function POST(request: NextRequest) {
 
               if (!authResult.authorized && authResult.requiresApproval) {
                 approvalToken = authResult.approvalToken;
-                victorResponse = `Action staged: ${modelActionIntent.actionName}. Do you want me to proceed? Reply 'yes' to confirm.`;
+                pendingAction = {
+                  token: authResult.approvalToken ?? '',
+                  capabilityId: modelActionIntent.capabilityId,
+                  actionName: modelActionIntent.actionName,
+                  params: modelActionIntent.params,
+                };
+                victorResponse = `Action staged: ${modelActionIntent.actionName}. Do you want me to proceed? Reply 'yes' or tap Approve to confirm.`;
               } else if (!authResult.authorized) {
                 victorResponse = `Action attempted: ${modelActionIntent.actionName}. I can't do that — it's outside what I'm authorized to do.`;
               } else if (modelActionIntent.capabilityId === 'vic.web.search') {
