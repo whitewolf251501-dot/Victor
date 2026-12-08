@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { Sidebar } from '@/components/navigation/sidebar';
 import { MobileNav } from '@/components/navigation/mobile-nav';
+import { RadialCommandMenu } from '@/components/navigation/RadialCommandMenu';
 import { WolfAvatar } from '@/components/victor/wolf-avatar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
@@ -66,6 +67,9 @@ export default async function DashboardLayout({
           </ErrorBoundary>
         </main>
       </div>
+
+      {/* Contextual Radial Navigation */}
+      <RadialCommandMenu />
 
       {/* Mobile Bottom Navigation */}
       <MobileNav />
