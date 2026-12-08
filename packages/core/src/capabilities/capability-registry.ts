@@ -216,6 +216,17 @@ export class CapabilityRegistry {
     };
   }
 
+  public async checkAllHealth(): Promise<Record<string, CapabilityHealthCheckResult>> {
+    const caps = this.discover();
+    const results: Record<string, CapabilityHealthCheckResult> = {};
+    await Promise.all(
+      caps.map(async (cap) => {
+        results[cap.id] = await this.checkHealth(cap.id);
+      })
+    );
+    return results;
+  }
+
   public isCompatible(installedVersion: string, requiredVersion: string): boolean {
     if (installedVersion === requiredVersion) return true;
     const [instMajor] = installedVersion.split('.').map(Number);

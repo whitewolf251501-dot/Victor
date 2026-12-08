@@ -9,9 +9,9 @@
 
 ## Current Position
 
-- **Active Phase:** `PHASE 4 — TOOLS AND EXECUTION` (Daily MVP **COMPLETE**)
-- **Next Eligible Mission:** `M4.1`–`M4.12` (Unified tool registry, Tool execution engine, Email/Messaging/File/Browser integrations, Multi-step execution & recovery)
-- **Daily MVP Release Gate Summary:** Phases 0–3 + Parallel Control Studio Foundations `CS.01`–`CS.06` COMPLETE (`177/177` core tests, `12/12` web tests, `32/32` Android tests, `npm run build` `26/26` routes PASS). Physical Android install (`M0.2` / `M4.4`–`M4.6`) remains externally `BLOCKED` by `EXT-001` (`0` attached ADB devices).
+- **Active Phase:** `PHASE 5 — LIVING COMPANION AND INTERFACES`
+- **Next Eligible Mission:** `M5.1`–`M5.19` (Companion GLB/rig verification, Radial Navigation, Complete Control Studio UI `/studio`, Simple/Advanced modes, Visual Customization)
+- **Phase 4 Exit Summary:** Server/core/web tool registry, execution engine, SSRF-safe web fetch, sandboxed file ops, email/message drafts, multi-step `WorkflowOrchestrator` API, and execution recovery COMPLETE (`181/181` core, `13/13` web, `npm run build` PASS). Android hardware actions `M4.4`–`M4.6` remain `BLOCKED` by `EXT-001`.
 
 ---
 
@@ -93,18 +93,19 @@
 
 ## PHASE 4 — TOOLS AND EXECUTION (`M4.1`–`M4.12`)
 
-- `M4.1` Unified tool registry (`BUILDABLE BUT UNVERIFIED`)
-- `M4.2` Tool execution engine (`BUILDABLE BUT UNVERIFIED`)
-- `M4.3` Permission and approval manager (`VERIFIED` in mocked core tests; live DB pending)
-- `M4.4` Android application launching (`IMPLEMENTED`, hardware `BLOCKED`)
-- `M4.5` Device actions (`IMPLEMENTED`, hardware `BLOCKED`)
-- `M4.6` Screen understanding (`IMPLEMENTED`, hardware `BLOCKED`)
-- `M4.7` Email integration (`NOT STARTED`)
-- `M4.8` Messaging integration (`PARTIALLY IMPLEMENTED`)
-- `M4.9` File operations (`PARTIALLY IMPLEMENTED`)
-- `M4.10` Browser research (`PARTIALLY IMPLEMENTED`)
-- `M4.11` Multi-step execution (`IMPLEMENTED` in `@victor/core` `WorkflowOrchestrator`, unwired)
-- `M4.12` Execution history and recovery (`PARTIALLY IMPLEMENTED`)
+- `M4.1` Unified tool registry (`COMPLETE`: `checkAllHealth()` + expanded `BUILTIN_CAPABILITIES`/`BUILTIN_ADAPTERS`)
+- `M4.2` Tool execution engine (`COMPLETE`: verified via `CapabilityInvoker` & `/api/victor/tools`)
+- `M4.3` Permission and approval manager (`VERIFIED` in core/VTE tests; live DB pending)
+- `M4.4` Android application launching (`IMPLEMENTED`, hardware `BLOCKED` via `EXT-001`)
+- `M4.5` Device actions (`IMPLEMENTED`, hardware `BLOCKED` via `EXT-001`)
+- `M4.6` Screen understanding (`IMPLEMENTED`, hardware `BLOCKED` via `EXT-001`)
+- `M4.7` Email integration (`COMPLETE`: `vic.email.draft` L1 + `vic.email.send` L3 with unconfigured refusal)
+- `M4.8` Messaging integration (`COMPLETE`: `vic.message.draft` L1 + Android/server `vic.message.send`)
+- `M4.9` File operations (`COMPLETE`: `resolveSandboxedPath` + `vic.file.read`/`vic.file.write` sandboxed adapters)
+- `M4.10` Browser research (`COMPLETE`: `vic.web.search` + SSRF-guarded `vic.web.fetch`)
+- `M4.11` Multi-step execution (`COMPLETE`: `POST /api/victor/workflows/execute` wired to `WorkflowOrchestrator`)
+- `M4.12` Execution history and recovery (`COMPLETE`: `registryHealth` + `retry_execution` in `/api/victor/tools`)
+  Report: [MISSION_PHASE4_TOOLS_EXECUTION_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_PHASE4_TOOLS_EXECUTION_REPORT.md)
 
 ---
 

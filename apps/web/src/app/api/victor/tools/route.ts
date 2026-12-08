@@ -38,7 +38,11 @@ export async function GET(request: NextRequest) {
     }
 
     const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);
+    for (const adapter of BUILTIN_ADAPTERS) {
+      registry.registerAdapter(adapter);
+    }
     const capabilities = registry.discover();
+    const registryHealth = await registry.checkAllHealth();
     const nowIso = new Date().toISOString();
 
     const { data: pendingRows } = await supabase
@@ -99,6 +103,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       capabilities,
+      registryHealth,
       count: capabilities.length,
       pendingApprovals,
       executionRecords: executionRecords || [],
@@ -127,7 +132,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const { capabilityId, params, approvalToken, token, decision } = body;
+    const { capabilityId, params, approvalToken, token, decision, action, executionId } = body;
 
     const registry = new CapabilityRegistry(BUILTIN_CAPABILITIES);
     for (const adapter of BUILTIN_ADAPTERS) {
@@ -146,6 +151,42 @@ export async function POST(request: NextRequest) {
       correlationId: `corr-${Date.now()}`,
       issuedAt: new Date().toISOString(),
     };
+
+    // 0. Handle M4.12 execution recovery / retry from execution_records
+    if (action === 'retry_execution' && typeof executionId === 'string' && executionId.trim()) {
+      const { data: prevRecord } = await supabase
+        .from('execution_records')
+        .select('execution_id, capability_id, state')
+        .eq('execution_id', executionId.trim())
+        .eq('owner_id', user.id)
+        .maybeSingle();
+
+      if (!prevRecord) {
+        return NextResponse.json({ error: 'Execution record not found for retry.' }, { status: 404 });
+      }
+      if (prevRecord.state === 'succeeded') {
+        return NextResponse.json(
+          { error: 'Execution already succeeded; retry unnecessary.' },
+          { status: 400 }
+        );
+      }
+
+      const retryRes = await invoker.invoke(
+        {
+          capabilityId: prevRecord.capability_id as CapabilityId,
+          params: params || {},
+          approvalToken,
+        },
+        identityContext
+      );
+
+      return NextResponse.json({
+        status: retryRes.success ? 'completed' : retryRes.state,
+        capabilityId: prevRecord.capability_id,
+        retriedFromExecutionId: executionId.trim(),
+        result: retryRes,
+      });
+    }
 
     // 1. Handle explicit approval decision from Dashboard or Android control centre
     if (token && (decision === 'approve' || decision === 'deny')) {

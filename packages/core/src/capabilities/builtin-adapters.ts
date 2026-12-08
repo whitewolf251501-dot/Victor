@@ -5,6 +5,11 @@ import { ConversationManager } from '../conversation/conversation-manager';
 import { HybridRetriever } from '../memory/hybrid-retriever';
 import { BUILTIN_CAPABILITIES } from './builtin-capabilities';
 import { executeWebSearch } from './adapters/web-search.adapter';
+import { webFetchAdapter } from './adapters/web-fetch.adapter';
+import { emailDraftAdapter, emailSendAdapter, messageDraftAdapter } from './adapters/communication.adapter';
+import { createSandboxedFileAdapters } from './adapters/file-sandbox.adapter';
+
+const SANDBOX_ROOT = process.env.VICTOR_FILE_SANDBOX_ROOT || `${process.cwd()}/.victor-workspace`;
 
 function requireSupabaseContext(context?: CapabilityExecutionContext) {
   if (!context?.supabase || !context?.ownerId) {
@@ -346,4 +351,9 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 100 }),
   },
+  webFetchAdapter,
+  emailDraftAdapter,
+  emailSendAdapter,
+  messageDraftAdapter,
+  ...createSandboxedFileAdapters(SANDBOX_ROOT),
 ];

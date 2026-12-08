@@ -52,8 +52,38 @@ export const BUILTIN_CAPABILITIES: CapabilityDefinition[] = [
     category: 'capability',
     riskClassification: 'read_only',
   },
+  {
+    id: 'vic.web.fetch' as CapabilityId,
+    name: 'Fetch Web Page',
+    description: 'Fetch and extract readable text from a public HTTP/HTTPS URL (SSRF-guarded)',
+    authorityLevel: 0,
+    target: 'cloud',
+    status: 'available',
+    category: 'search',
+    riskClassification: 'read_only',
+  },
+  {
+    id: 'vic.file.read' as CapabilityId,
+    name: 'Read Sandbox File',
+    description: 'Read a file from the sandboxed Victor workspace (read-only)',
+    authorityLevel: 0,
+    target: 'service',
+    status: 'available',
+    category: 'system',
+    riskClassification: 'read_only',
+  },
 
   // L1 — Prepare (no external commitment)
+  {
+    id: 'vic.email.draft' as CapabilityId,
+    name: 'Draft Email',
+    description: 'Stage an email draft (does NOT send externally)',
+    authorityLevel: 1,
+    target: 'service',
+    status: 'available',
+    category: 'communication',
+    riskClassification: 'reversible',
+  },
   {
     id: 'vic.message.draft' as CapabilityId,
     name: 'Draft Message',
@@ -148,6 +178,17 @@ export const BUILTIN_CAPABILITIES: CapabilityDefinition[] = [
   },
 
   // L3 — Approval Required
+  {
+    id: 'vic.email.send' as CapabilityId,
+    name: 'Send Email',
+    description: 'Send an email externally via configured Resend/SMTP webhook (requires explicit approval)',
+    authorityLevel: 3,
+    target: 'cloud',
+    status: 'available',
+    category: 'communication',
+    riskClassification: 'consequential',
+    verificationRequired: true,
+  },
   {
     id: 'vic.message.send' as CapabilityId,
     name: 'Send Message',
