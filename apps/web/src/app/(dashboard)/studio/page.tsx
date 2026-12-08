@@ -36,6 +36,7 @@ export default function ControlStudioPage() {
 
   const [studio, setStudio] = useState<StudioPayload | null>(null);
   const [capabilities, setCapabilities] = useState<any[]>([]);
+  const [providers, setProviders] = useState<any[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
   const [registryHealth, setRegistryHealth] = useState<Record<string, { status: string }>>({});
   const [memoriesCount, setMemoriesCount] = useState(0);
@@ -54,12 +55,13 @@ export default function ControlStudioPage() {
 
   const loadStudioData = useCallback(async () => {
     try {
-      const [prefsRes, studioRes, toolsRes, memRes, knowRes] = await Promise.all([
+      const [prefsRes, studioRes, toolsRes, memRes, knowRes, keysRes] = await Promise.all([
         fetch('/api/settings/preferences'),
         fetch('/api/victor/studio'),
         fetch('/api/victor/tools'),
         fetch('/api/victor/memories?limit=100'),
         fetch('/api/victor/knowledge'),
+        fetch('/api/settings/api-keys'),
       ]);
 
       if (prefsRes.ok) {
@@ -93,6 +95,10 @@ export default function ControlStudioPage() {
         const k = await knowRes.json();
         setDocsCount(k.count ?? (k.documents ?? []).length);
       }
+      if (keysRes.ok) {
+        const kr = await keysRes.json();
+        setProviders(kr.providers ?? []);
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Failed to load Control Studio');
     }
@@ -123,6 +129,9 @@ export default function ControlStudioPage() {
       });
       if (!res.ok) throw new Error('Failed to save preferences');
       if (nextMode) setExperienceMode(nextMode);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('victor:theme-updated', { detail: { companionScale } }));
+      }
       setNotice(`Saved Control Studio preferences (${targetMode.toUpperCase()} mode).`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Save failed');
@@ -143,6 +152,16 @@ export default function ControlStudioPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save studio state');
       setStudio(data.studio);
+      if (typeof window !== 'undefined' && data.studio?.visualTheme) {
+        window.dispatchEvent(
+          new CustomEvent('victor:theme-updated', {
+            detail: {
+              accentColor: data.studio.visualTheme.accentColor,
+              hudDensity: data.studio.visualTheme.hudDensity,
+            },
+          })
+        );
+      }
       setNotice(statusLabel);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Studio save failed');
@@ -595,6 +614,64 @@ export default function ControlStudioPage() {
 
       {activeTab === 'permissions' && (
         <div className="space-y-4">
+          <HudCard
+            title="Model Configuration & Routing"
+            subtitle="Active primary LLM & fallback providers (synced with Settings → Integrations)"
+            rightSlot={
+              <Link href="/settings" className="text-[11px] font-mono text-[#20caff] hover:underline">
+                Manage API Keys →
+              </Link>
+            }
+          >
+            {providers.length === 0 ? (
+              <p className="text-xs font-mono text-slate-400">
+                Using environment fallback provider chain. Configure keys in Settings.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs font-mono">
+                {providers.map((p) => (
+                  <div
+                    key={p.provider_id}
+                    className={`p-2.5 rounded border flex items-center justify-between gap-2 ${
+                      p.is_active
+                        ? 'bg-[#20caff]/10 border-[#20caff]/50'
+                        : 'bg-[#070b12] border-[#1b2a40]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-white font-bold truncate">{p.name}</div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {p.model_override || 'Default model'}
+                      </div>
+                    </div>
+                    {p.is_configured && p.provider_id !== 'brave' && (
+                      p.is_active ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">
+                          ACTIVE
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch('/api/settings/active-provider', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ provider: p.provider_id }),
+                            });
+                            setNotice(`Switched primary model provider to ${p.name}.`);
+                            await loadStudioData();
+                          }}
+                          className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px]"
+                        >
+                          Set Active
+                        </button>
+                      )
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </HudCard>
           {pendingApprovals.length > 0 && (
             <HudCard title="Pending L3 Approvals (M5.17)" subtitle="Explicit owner authorization required">
               <div className="space-y-2 text-xs font-mono">

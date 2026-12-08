@@ -75,6 +75,10 @@ export default function VictorWolf({
   const previousMouseXRef = useRef(0);
   const targetRotationYRef = useRef(0);
   const currentRotationYRef = useRef(0);
+  const stateRef = useRef(state);
+  const isLoadedRef = useRef(isLoaded);
+  stateRef.current = state;
+  isLoadedRef.current = isLoaded;
   const lastTapTimeRef = useRef(0);
 
   // Helper to find best matching action
@@ -238,7 +242,7 @@ export default function VictorWolf({
 
     const loadGLB = (urlIndex: number) => {
       if (destroyed || urlIndex >= candidateUrls.length) {
-        if (!destroyed && !isLoaded) {
+        if (!destroyed && !isLoadedRef.current) {
           setLoadError('Failed to load 3D character asset');
         }
         return;
@@ -277,7 +281,7 @@ export default function VictorWolf({
           actionsRef.current = actionMap;
 
           setIsLoaded(true);
-          playClipForState(state);
+          playClipForState(stateRef.current);
         },
         undefined,
         (err) => {

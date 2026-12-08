@@ -43,6 +43,8 @@ export function Wolf3DScene({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const lastTapRef = useRef(0);
 
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -140,7 +142,7 @@ export function Wolf3DScene({
       });
       actionsRef.current = actMap;
 
-      playStateAnim(state);
+      playStateAnim(stateRef.current);
     }, undefined, () => {
       loader.load('/models/wolf.glb', (gltf) => {
         if (destroyed) return;
@@ -157,7 +159,7 @@ export function Wolf3DScene({
           actMap.set(clip.name, mixer.clipAction(clip));
         });
         actionsRef.current = actMap;
-        playStateAnim(state);
+        playStateAnim(stateRef.current);
       });
     });
 

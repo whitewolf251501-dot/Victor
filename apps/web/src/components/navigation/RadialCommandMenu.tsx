@@ -90,10 +90,15 @@ export function RadialCommandMenu() {
           onClick={() => setIsOpen((prev) => !prev)}
           aria-label="Toggle Radial Command Navigation"
           title="Radial Command Navigation (Ctrl+Space)"
+          style={
+            isOpen
+              ? { backgroundColor: 'var(--vic-accent, #20caff)' }
+              : { borderColor: 'var(--vic-accent, #20caff)', color: 'var(--vic-accent, #20caff)' }
+          }
           className={`w-12 h-12 rounded-full border-2 flex items-center justify-center font-orbitron text-xs font-black tracking-wider transition-all shadow-lg ${
             isOpen
-              ? 'bg-[#20caff] border-white text-[#03101b] rotate-45 shadow-[0_0_24px_#20caff]'
-              : 'bg-[#0a121e]/95 border-[#20caff]/70 text-[#20caff] hover:bg-[#20caff]/15 shadow-[0_0_16px_rgba(32,202,255,0.3)]'
+              ? 'border-white text-[#03101b] rotate-45 shadow-[0_0_24px_#20caff]'
+              : 'bg-[#0a121e]/95 hover:bg-[#20caff]/15 shadow-[0_0_16px_rgba(32,202,255,0.3)]'
           }`}
         >
           {isOpen ? '✕' : '◈'}

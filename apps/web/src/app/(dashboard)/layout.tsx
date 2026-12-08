@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { Sidebar } from '@/components/navigation/sidebar';
 import { MobileNav } from '@/components/navigation/mobile-nav';
 import { RadialCommandMenu } from '@/components/navigation/RadialCommandMenu';
+import { StudioThemeProvider } from '@/components/control-studio/StudioThemeProvider';
 import { WolfAvatar } from '@/components/victor/wolf-avatar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
@@ -67,6 +68,9 @@ export default async function DashboardLayout({
           </ErrorBoundary>
         </main>
       </div>
+
+      {/* Studio Theme & Persistent Floating Companion */}
+      <StudioThemeProvider />
 
       {/* Contextual Radial Navigation */}
       <RadialCommandMenu />

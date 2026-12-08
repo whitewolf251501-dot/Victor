@@ -42,6 +42,7 @@ export default function ChatPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [failedDraft, setFailedDraft] = useState<{ text: string; error: string } | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingActionState | null>(null);
+  const [projectTag, setProjectTag] = useState('');
   const [showConvDrawer, setShowConvDrawer] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [editingConvId, setEditingConvId] = useState<string | null>(null);
@@ -335,6 +336,7 @@ export default function ChatPage() {
         body: JSON.stringify({
           message: trimmed,
           conversationId: activeConversationId || undefined,
+          projectTag: projectTag.trim() || undefined,
           stream: true,
         }),
       });
@@ -522,7 +524,17 @@ export default function ChatPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Project Scope Tag (M2.8) */}
+          <input
+            type="text"
+            value={projectTag}
+            onChange={(e) => setProjectTag(e.target.value)}
+            placeholder="Project tag..."
+            title="Scope Victor memory & retrieval to a specific project"
+            className="hidden sm:block w-28 bg-[#1a1a24] border border-[#2a2a3a] rounded-lg px-2.5 py-1.5 text-xs font-mono text-purple-200 placeholder-slate-500 focus:outline-none focus:border-purple-400"
+          />
+
           {/* TTS Toggle */}
           <button
             type="button"
