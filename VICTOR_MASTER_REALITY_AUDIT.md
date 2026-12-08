@@ -333,3 +333,39 @@ Following the initial reality audit at `8a91658`, Phase 0 missions `M0.1`–`M0.
 - **`M0.6` Hardened:** Enforced atomic conditional `UPDATE` (`consumed_at IS NULL AND denied_at IS NULL`) in `ApprovalManager`, `/api/victor/chat`, and `/api/victor/tools`; aligned `vic.app.launch` as L3 across `DeviceActionExecutor.kt` and `OfflineDirectiveFallback.kt`; added concurrent replay test (`159/159` core tests passing).
 - **`M0.7` Standardized:** Switched `/api/devices`, `/api/devices/[id]`, `/api/devices/pair`, `/api/plans`, `/api/tasks`, `/api/victor/profile`, and `/api/settings/active-provider` to `authenticateRequest()`.
 - **`M0.8` Verified:** `type-check` (`3/3`), `lint` (`0` errors), `@victor/core` tests (`159/159`), `npm run build` (`4/4`, `25/25` routes), and Android `testDebugUnitTest assembleDebug` (`29/29`) all pass with exit code `0`.
+
+
+---
+
+## Post-Phase 6 Final Evidence-Based Reality Audit (2026-12-08)
+
+*Preserves baseline audit (`8a91658`) and Phase 0 addendum verbatim above; classifies final repository state strictly by observed evidence.*
+
+### 1. VERIFIED (Implemented, Tested, & Built Cleanly)
+- **Shared Contracts (`@victor/shared`):** Identity, Memory (`WorkingMemoryState`, `KnowledgeCitation`, `MemoryConsolidationReport`, project helpers), Task/Plan, Capability, Configuration (`PromptConfiguration`, `VictorPreferencesContract`, `ControlStudioConfigSnapshot`), Control Studio (`SkillDefinitionSchema`, `AgentProfileSchema`, `WorkflowTemplateSchema`, `ProductivityItemContract`, `VICTOR_HUD_THEME`), and `DEVICE_FORM_FACTOR_PROFILES`.
+- **Victor Core (`@victor/core` — `185/185` tests PASS across `28` suites):**
+  - Multi-tier `ModelRouter` (`fallbacks`, stream first-chunk timeout failover, `STREAM_INTERRUPTED` guard, secret sanitization) & `GeminiProvider` multimodal streaming/JSON.
+  - `ConversationManager`, `ConversationSummarizer` (RFC-4122 UUID checkpoints), `ContextAssembler`, `WorkingMemoryExtractor`, `MemoryManager`, `MemoryExtractor`, `MemoryConsolidator`, `KnowledgeIngestor`, `HybridRetriever` (citations + project scope), `parseUploadedDocument()`.
+  - `ProductivityManager` (tasks, reminders, calendar conflict detection, projects, notes, recurring routines, daily/weekly briefs, additive `20261208000001_productivity_mvp.sql` + `public.tasks` fallback).
+  - `CapabilityRegistry` (`checkAllHealth`), `CapabilityInvoker`, `AuthorityEngine`, atomic `ApprovalManager`, `webFetchAdapter` (SSRF guard), `createSandboxedFileAdapters` (path-traversal guard), `emailDraftAdapter`, `emailSendAdapter` (honest unconfigured refusal), `messageDraftAdapter`, `WorkflowOrchestrator`.
+  - `AgentOrchestrator`, `ProactiveAssistantEngine`, `runDeepResearch`, `ResponseSelfEvaluator`, `selectOptimalModelTier`.
+- **Web Application (`@victor/web` — `16/16` route/parser tests PASS across `8` suites, `npm run build` `27/27` routes PASS, `type-check` `3/3` PASS, `lint` `0` errors):**
+  - Cookie + Bearer JWT auth standardized across routes; CORS headers across `/api/victor/{chat,gateway}`.
+  - `/chat` (SSE streaming, VTE L3 Approve/Deny cards, inline Retry, `History ☰` drawer with `?search=`, citation pills).
+  - `/memories` (CRUD, project filter/tags, duplicate consolidation, JSON export).
+  - `/dashboard` (fixed Integrations & memory timestamps, multipart knowledge file upload).
+  - `/productivity` (Daily/Weekly Briefs, Tasks, Reminders, Calendar, Projects, Notes, Routines, Saved Plans).
+  - `/studio` + `/api/victor/studio` + `RadialCommandMenu` (`Prompt`, `Memory`, `Skills & Agents`, `Workflow Runner`, `Permissions`, `Simple/Advanced Mode`, `Visual Theme`).
+  - `/settings` (API Keys + Personality & Experience Mode sync).
+- **3D Companion GLB Assets:** Binary `glTF 2.0` validated on `apps/web/public/models/wolf.glb` and `apps/android/app/src/main/assets/models/retargeted_animations.glb` (`13,902,920` bytes, `1` mesh, `70` nodes, `1` skin, `179` animation clips).
+
+### 2. BLOCKED (External Hardware / Device Dependency)
+- **`EXT-001` (`M0.2`, `M4.4`–`M4.6`, `M5.4`–`M5.7`):** `adb devices -l` shows **0 attached Android devices/emulators**.
+  - Android unit tests (`32/32` across `7` suites including `ChatStreamParserTest`) and `app-debug.apk` (`68,951,673` bytes) passed cleanly in CI/Gradle, **but** live on-device installation, `VoiceInteractionService`, floating overlay drag/tap, mic wake-word, Accessibility screen actions, and device app launch remain unverified on real hardware until an Android device is attached.
+
+### 3. BUILDABLE BUT UNVERIFIED (Live External Credentials / Production DB Migration Not Executed Here)
+- **Additive DB Migration `20261208000001_productivity_mvp.sql`:** Authored cleanly and covered by mock fallback tests; **not applied** to live remote Supabase (`Rule 5`). Fallback persistence into existing `public.tasks` prevents 500 errors until applied.
+- **Live Authenticated End-to-End API Round-Trips:** Automated tests in `@victor/web` verify endpoint auth gates (`401`), CORS preflight, SSE parsing, and state normalizers; authenticated end-to-end runs against live Supabase user sessions, live `RESEND_API_KEY` email delivery, and hosted Vercel redeployment of new commits were not executed without owner session credentials / deploy authorization (`Rule 5`).
+
+### 4. NOT IMPLEMENTED (Hardware/Platform Scopes Explicitly Deferred)
+- **`M6.9` Android TV App, `M6.10` Smartwatch WearOS App, `M6.11` Smart Glasses App:** Only shared gateway `DEVICE_FORM_FACTOR_PROFILES` contracts (`implementationStatus: 'contract_only'`) are implemented in `@victor/shared`; dedicated TV/Wear/AR client applications do not exist.

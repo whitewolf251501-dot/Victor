@@ -15,3 +15,4 @@ export * from './contracts/memory.contract';
 export * from './contracts/task.contract';
 export * from './contracts/configuration.contract';
 export * from './contracts/control-studio.contract';
+export * from './contracts/device-profiles.contract';

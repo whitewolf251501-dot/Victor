@@ -9,9 +9,9 @@
 
 ## Current Position
 
-- **Active Phase:** `PHASE 6 — INTELLIGENCE AND EVOLUTION`
-- **Next Eligible Mission:** `M6.1`–`M6.12` (Specialized agents, Agent orchestration, Scheduled automation, Proactive assistance, Advanced research, Self-evaluation, Model routing & cost optimization, Cross-device sync, Future platform readiness)
-- **Phase 5 Exit Summary:** GLB header/rig/animation audit (`179` clips), Contextual Radial Navigation (`RadialCommandMenu`), and full Control Studio UI (`/studio` + `/api/victor/studio`) COMPLETE (`15/15` web tests, `npm run build` `27/27` routes PASS). Android overlay/voice hardware checks remain `BLOCKED` by `EXT-001`.
+- **Active Phase:** `ALL ELIGIBLE PHASES COMPLETE (Phases 0–6 Software Complete; Hardware & TV/Watch/Glasses Explicitly Classified)`
+- **Next Action:** Connect physical Android device via ADB to clear `EXT-001`, optionally apply `20261208000001_productivity_mvp.sql`, and authorize production Vercel deploy when ready.
+- **Phase 6 Exit Summary:** `M6.1`–`M6.8`, `M6.12` software & APIs COMPLETE (`185/185` core, `16/16` web, `32/32` Android, `npm run build` `27/27` routes PASS). `M6.9`–`M6.11` TV/Watch/Glasses have shared form-factor contracts (`contract_only`), runtime apps `NOT IMPLEMENTED`. Final audit recorded in [VICTOR_MASTER_REALITY_AUDIT.md](file:///D:/Victor/VICTOR_MASTER_REALITY_AUDIT.md).
 
 ---
 
@@ -122,4 +122,11 @@
 
 ## PHASE 6 — INTELLIGENCE AND EVOLUTION (`M6.1`–`M6.12`)
 
-- `M6.1`–`M6.12`: All `NOT STARTED` (except basic `ModelRouter` foundation in `@victor/core`).
+- `M6.1`–`M6.2` Specialized agents & `AgentOrchestrator` (`COMPLETE`, unit-tested)
+- `M6.3`–`M6.4`, `M6.12` Scheduled automation & `ProactiveAssistantEngine` + `GET /api/victor/proactive` (`COMPLETE`)
+- `M6.5` Advanced research (`runDeepResearch` combining `vic.web.search` + `vic.web.fetch`, `COMPLETE`)
+- `M6.6` Self-evaluation (`ResponseSelfEvaluator` invariant guard, `COMPLETE`)
+- `M6.7` Model routing & cost optimization (`selectOptimalModelTier`, `COMPLETE`)
+- `M6.8` Cross-device synchronization (`GET /api/victor/sync`, `COMPLETE`)
+- `M6.9`–`M6.11` Android TV, Smartwatch & Smart Glasses (`DEVICE_FORM_FACTOR_PROFILES` contracts `VERIFIED`; target platform apps `NOT IMPLEMENTED`)
+  Report: [MISSION_PHASE6_EVOLUTION_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_PHASE6_EVOLUTION_REPORT.md)
