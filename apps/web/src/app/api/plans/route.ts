@@ -85,3 +85,49 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const { user, error: authError } = await authenticateRequest(req, supabase);
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { id?: string; state?: string };
+    if (!body.id || !body.state) {
+      return NextResponse.json({ error: 'id and state are required.' }, { status: 400 });
+    }
+
+    const validStates = new Set(['draft', 'validated', 'executing', 'paused', 'completed', 'failed', 'cancelled']);
+    if (!validStates.has(body.state)) {
+      return NextResponse.json({ error: `Invalid plan state '${body.state}'.` }, { status: 400 });
+    }
+
+    const updates: Record<string, unknown> = { state: body.state };
+    if (body.state === 'completed') {
+      updates.completed_at = new Date().toISOString();
+    }
+
+    const { data, error } = await supabase
+      .from('plans')
+      .update(updates)
+      .eq('id', body.id)
+      .eq('owner_id', user.id)
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (!data) {
+      return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ plan: data });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Internal Server Error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

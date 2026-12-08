@@ -9,9 +9,9 @@
 
 ## Current Position
 
-- **Active Phase:** `PHASE 3 — PRODUCTIVITY AND DAILY MVP`
-- **Next Eligible Mission:** `M3.1`–`M3.10` (Tasks CRUD, Reminders, Calendar, Daily/Weekly Plans, Projects, Notes, Routines, Progress, Summaries) + parallel `CS.05`–`CS.06`
-- **Phase 2 Exit Summary:** All 9 Phase 2 missions (`M2.1`–`M2.9`) + `CS.04` COMPLETE (`172/172` core, `10/10` web, `npm run build` PASS). Advancing to Phase 3 Productivity & Daily MVP.
+- **Active Phase:** `PHASE 4 — TOOLS AND EXECUTION` (Daily MVP **COMPLETE**)
+- **Next Eligible Mission:** `M4.1`–`M4.12` (Unified tool registry, Tool execution engine, Email/Messaging/File/Browser integrations, Multi-step execution & recovery)
+- **Daily MVP Release Gate Summary:** Phases 0–3 + Parallel Control Studio Foundations `CS.01`–`CS.06` COMPLETE (`177/177` core tests, `12/12` web tests, `32/32` Android tests, `npm run build` `26/26` routes PASS). Physical Android install (`M0.2` / `M4.4`–`M4.6`) remains externally `BLOCKED` by `EXT-001` (`0` attached ADB devices).
 
 ---
 
@@ -65,16 +65,16 @@
 
 | ID | Mission | Status |
 |---|---|---|
-| **M3.1** | Task management | **PARTIALLY IMPLEMENTED** (`tasks` table + `/api/tasks` GET only) |
-| **M3.2** | Reminders and notifications | **PARTIALLY IMPLEMENTED** (Android `vic.reminder.set` / `vic.notification.send`; no web/DB scheduler) |
-| **M3.3** | Calendar integration | **NOT STARTED** |
-| **M3.4** | Daily planning | **NOT STARTED** |
-| **M3.5** | Weekly planning | **NOT STARTED** |
-| **M3.6** | Project management | **NOT STARTED** |
-| **M3.7** | Notes and quick capture | **NOT STARTED** |
-| **M3.8** | Recurring routines | **NOT STARTED** |
-| **M3.9** | Progress tracking | **NOT STARTED** |
-| **M3.10** | Daily and weekly summaries | **NOT STARTED** |
+| **M3.1** | Task management | **COMPLETE** | `ProductivityManager` + full `GET/POST/PATCH/DELETE /api/tasks` + `/productivity`. Report: [MISSION_PHASE3_PRODUCTIVITY_MVP_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_PHASE3_PRODUCTIVITY_MVP_REPORT.md) |
+| **M3.2** | Reminders and notifications | **COMPLETE** | Timed reminders + overdue/due-soon alerts in `/api/productivity/summary` & `/productivity`. |
+| **M3.3** | Calendar integration | **COMPLETE** | `kind: 'event'` scheduling + `detectScheduleConflict()` overlap detection. |
+| **M3.4** | Daily planning | **COMPLETE** | `POST /api/productivity/summary` daily focus plan synthesis + `/api/plans` PATCH states. |
+| **M3.5** | Weekly planning | **COMPLETE** | Weekly briefing & focus plan synthesis (`?period=weekly`). |
+| **M3.6** | Project management | **COMPLETE** | Project items tracking linked open/completed task counts via `projectTag`. |
+| **M3.7** | Notes and quick capture | **COMPLETE** | Quick capture bar + note search + one-click **"Promote to Task"**. |
+| **M3.8** | Recurring routines | **COMPLETE** | Daily/weekdays/weekly recurrence advancement + streak increments on completion. |
+| **M3.9** | Progress tracking | **COMPLETE** | DB-backed `computeProgressMetrics()` completion %, streaks, & overdue metrics. |
+| **M3.10** | Daily and weekly summaries | **COMPLETE** | Synthesized factual highlights & agenda via `buildProductivityBrief()`. |
 
 ---
 
@@ -86,8 +86,8 @@
 | **CS.02** | Shared settings and API contracts | **COMPLETE** | `VictorPreferencesContract` + `normalizePreferencesContract()` shared between `@victor/shared`, `/api/settings/preferences`, `/api/victor/chat`, & `/settings`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
 | **CS.03** | Prompt and personality configuration model | **COMPLETE** | `PromptConfiguration` schema + validator integrated cleanly into `buildSystemPrompt()`. Report: [MISSION_CS_01_03_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_01_03_REPORT.md) |
 | **CS.04** | Memory and knowledge management contracts | **COMPLETE** | `WorkingMemoryState`, `KnowledgeCitation`, `MemoryConsolidationReport`, project scope helpers in `memory.contract.ts`. Report: [MISSION_CS_04_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_04_REPORT.md) |
-| **CS.05** | Skills, agents and workflow schemas | **IN PROGRESS** | Starting alongside Phase 3. |
-| **CS.06** | Control Studio design system and shell | **NOT STARTED** |
+| **CS.05** | Skills, agents and workflow schemas | **COMPLETE** | `SkillDefinitionSchema`, `AgentProfileSchema`, `WorkflowTemplateSchema`, & productivity contracts in `control-studio.contract.ts`. Report: [MISSION_CS_05_06_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_05_06_REPORT.md) |
+| **CS.06** | Control Studio design system and shell | **COMPLETE** | `VICTOR_HUD_THEME` + reusable `StudioShell` / `HudCard` / `HudMetricTile` + `/productivity` & nav integration. Report: [MISSION_CS_05_06_REPORT.md](file:///D:/Victor/docs/roadmap/missions/MISSION_CS_05_06_REPORT.md) |
 
 ---
 

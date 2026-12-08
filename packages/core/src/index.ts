@@ -43,3 +43,4 @@ export * from './planning/retry-classifier';
 export * from './planning/task-planner';
 export * from './planning/workflow-orchestrator';
 export * from './presence/companion-state-controller';
+export * from './productivity/productivity-manager';
