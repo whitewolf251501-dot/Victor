@@ -14,8 +14,11 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val isAuthenticated: Boolean = false,
     val isAuthChecked: Boolean = false,
+    val authConfigured: Boolean = true,
+    val trustedDevice: Boolean = false,
     val error: String? = null,
-    val magicLinkSent: Boolean = false
+    val lockedUntil: Long? = null,
+    val rotatedRecoveryKey: String? = null,
 )
 
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
@@ -32,65 +35,93 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun checkAuthStatus() {
         viewModelScope.launch {
             val loggedIn = repository.isUserLoggedIn()
-            _uiState.update { it.copy(isAuthenticated = loggedIn, isAuthChecked = true) }
+            val statusResult = repository.fetchOwnerAuthStatus()
+            val status = statusResult.getOrNull()
+            _uiState.update {
+                it.copy(
+                    isAuthenticated = loggedIn,
+                    isAuthChecked = true,
+                    authConfigured = status?.configured ?: true,
+                    trustedDevice = status?.trustedDevice ?: false,
+                    lockedUntil = status?.pinLockedUntil ?: status?.passwordLockedUntil,
+                )
+            }
             if (loggedIn) {
-                // Ensure device is registered and online
                 deviceManager.onAppStart()
             }
         }
     }
 
-    fun signInWithPassword(email: String, password: String) {
-        if (email.isBlank() || password.isBlank()) {
-            _uiState.update { it.copy(error = "Please provide both email and password.") }
+    fun signInWithMasterPassword(password: String) {
+        if (password.isBlank()) {
+            _uiState.update { it.copy(error = "Enter your Master Password.") }
             return
         }
-
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
-            val result = repository.signInWithPassword(email.trim(), password)
-            result.fold(
-                onSuccess = { user ->
-                    _uiState.update { it.copy(isLoading = false, isAuthenticated = true, error = null) }
-                    // Register device on first login / update status
-                    deviceManager.onFirstLogin(user.id)
-                    deviceManager.onAppStart()
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = err.message ?: "Authentication failed. Check credentials."
-                        )
-                    }
-                }
-            )
+            val result = repository.signInWithMasterPassword(password)
+            handleLoginResult(result)
         }
     }
 
-    fun signInWithMagicLink(email: String) {
-        if (email.isBlank()) {
-            _uiState.update { it.copy(error = "Please enter your email address.") }
+    fun signInWithPin(pin: String) {
+        if (pin.length != 6) {
+            _uiState.update { it.copy(error = "Enter your 6-digit PIN.") }
             return
         }
-
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null, magicLinkSent = false) }
-            val result = repository.signInWithMagicLink(email.trim())
-            result.fold(
-                onSuccess = {
-                    _uiState.update { it.copy(isLoading = false, magicLinkSent = true, error = null) }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            error = err.message ?: "Failed to transmit magic link."
-                        )
-                    }
-                }
-            )
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            val result = repository.signInWithPin(pin)
+            handleLoginResult(result)
         }
+    }
+
+    fun recoverWithKey(recoveryKey: String, newPassword: String, newPin: String) {
+        if (recoveryKey.isBlank() || newPassword.length < 10 || newPin.length != 6) {
+            _uiState.update {
+                it.copy(error = "Provide a valid recovery key, password (min 10 chars), and 6-digit PIN.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            val result = repository.recoverWithKey(recoveryKey.trim(), newPassword, newPin)
+            handleLoginResult(result)
+        }
+    }
+
+    private suspend fun handleLoginResult(result: Result<OwnerLoginSuccess>) {
+        result.fold(
+            onSuccess = { success ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isAuthenticated = true,
+                        trustedDevice = true,
+                        error = null,
+                        lockedUntil = null,
+                        rotatedRecoveryKey = success.rotatedRecoveryKey,
+                    )
+                }
+                deviceManager.onFirstLogin(success.userId)
+                deviceManager.onAppStart()
+            },
+            onFailure = { err ->
+                val authErr = err as? OwnerAuthException
+                val msg = when {
+                    authErr?.remainingAttempts != null ->
+                        "${authErr.message} ${authErr.remainingAttempts} attempt(s) remaining."
+                    else -> err.message ?: "Authentication failed."
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = msg,
+                        lockedUntil = authErr?.lockedUntil ?: it.lockedUntil,
+                    )
+                }
+            }
+        )
     }
 
     fun signOut() {
@@ -98,7 +129,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoading = true) }
             deviceManager.onAppBackground()
             repository.signOut()
-            _uiState.update { AuthUiState(isAuthenticated = false) }
+            val status = repository.fetchOwnerAuthStatus().getOrNull()
+            _uiState.update {
+                AuthUiState(
+                    isAuthenticated = false,
+                    isAuthChecked = true,
+                    authConfigured = status?.configured ?: true,
+                    trustedDevice = status?.trustedDevice ?: false,
+                )
+            }
         }
     }
 

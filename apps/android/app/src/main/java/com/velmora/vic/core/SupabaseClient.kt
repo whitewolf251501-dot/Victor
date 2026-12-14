@@ -14,6 +14,8 @@ import io.github.jan.supabase.gotrue.auth
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "vic_preferences")
 
@@ -25,9 +27,12 @@ object VicSessionManager {
     private const val SECURE_ACCESS_TOKEN_KEY = "vic_access_token"
     private const val SECURE_REFRESH_TOKEN_KEY = "vic_refresh_token"
     private const val SECURE_USER_EMAIL_KEY = "vic_user_email"
+    private const val SECURE_TRUSTED_DEVICE_KEY = "vic_trusted_device_token"
 
     @Volatile
     private var cachedAccessToken: String? = null
+
+    private val refreshMutex = Mutex()
 
     suspend fun saveTokens(context: Context, accessToken: String, refreshToken: String, email: String? = null) {
         cachedAccessToken = accessToken
@@ -82,42 +87,98 @@ object VicSessionManager {
         }
     }
 
+    suspend fun saveTrustedDeviceToken(context: Context, token: String) {
+        SecureCredentialStore.putSecret(context, SECURE_TRUSTED_DEVICE_KEY, token)
+    }
+
+    suspend fun getTrustedDeviceToken(context: Context): String? {
+        return SecureCredentialStore.getSecret(context, SECURE_TRUSTED_DEVICE_KEY)
+    }
+
     suspend fun getRefreshToken(context: Context): String? {
         val secure = SecureCredentialStore.getSecret(context, SECURE_REFRESH_TOKEN_KEY)
         if (!secure.isNullOrBlank()) return secure
         return context.dataStore.data.map { it[LEGACY_REFRESH_TOKEN_KEY] }.firstOrNull()
     }
 
+    private suspend fun refreshUsingStoredToken(context: Context): String? {
+        val auth = VicSupabase.get().auth
+        val refreshTok = getRefreshToken(context)
+        if (refreshTok.isNullOrBlank()) return null
+        return try {
+            val refreshed = auth.refreshSession(refreshTok)
+            saveTokens(context, refreshed.accessToken, refreshed.refreshToken)
+            refreshed.accessToken
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            android.util.Log.w("VicSessionManager", "refreshSession failed: $msg")
+            if (msg.contains("Invalid Refresh Token", ignoreCase = true) ||
+                msg.contains("Already Used", ignoreCase = true)
+            ) {
+                clearSession(context)
+            }
+            null
+        }
+    }
+
     suspend fun resolveValidAccessToken(context: Context, forceRefresh: Boolean = false): String {
         val auth = VicSupabase.get().auth
-        if (forceRefresh) {
-            try {
-                auth.refreshCurrentSession()
-                auth.currentSessionOrNull()?.let { refreshed ->
-                    saveTokens(context, refreshed.accessToken, refreshed.refreshToken)
-                    return refreshed.accessToken
-                }
-            } catch (_: Exception) {
-                val refreshTok = getRefreshToken(context)
-                if (!refreshTok.isNullOrBlank()) {
-                    try {
-                        val refreshed = auth.refreshSession(refreshTok)
-                        saveTokens(context, refreshed.accessToken, refreshed.refreshToken)
-                        return refreshed.accessToken
-                    } catch (_: Exception) {}
-                }
-            }
-        }
-        val session = try {
+        val nowEpoch = System.currentTimeMillis() / 1000L
+
+        val initialSession = try {
             auth.currentSessionOrNull()
         } catch (_: Exception) {
             null
         }
-        if (session != null) {
-            return session.accessToken
+        val initialExpiring = initialSession?.expiresAt?.let { it.epochSeconds <= nowEpoch + 60 } ?: false
+
+        if (!forceRefresh && initialSession != null && !initialExpiring) {
+            // Keep SecureCredentialStore synced with gotrue-kt's latest rotated tokens
+            if (cachedAccessToken != initialSession.accessToken) {
+                saveTokens(context, initialSession.accessToken, initialSession.refreshToken)
+            }
+            return initialSession.accessToken
         }
-        return getAccessToken(context)
-            ?: throw IllegalStateException("Active authentication token not found. Please log in.")
+
+        return refreshMutex.withLock {
+            val rechecked = try {
+                auth.currentSessionOrNull()
+            } catch (_: Exception) {
+                null
+            }
+            val recheckNow = System.currentTimeMillis() / 1000L
+            val recheckExpiring = rechecked?.expiresAt?.let { it.epochSeconds <= recheckNow + 60 } ?: false
+
+            // Another coroutine may have just refreshed the session while we waited on the mutex
+            if (rechecked != null && !recheckExpiring && (!forceRefresh || rechecked.accessToken != initialSession?.accessToken)) {
+                saveTokens(context, rechecked.accessToken, rechecked.refreshToken)
+                return@withLock rechecked.accessToken
+            }
+
+            if (rechecked != null) {
+                try {
+                    auth.refreshCurrentSession()
+                    val refreshed = auth.currentSessionOrNull()
+                    if (refreshed != null && refreshed.accessToken != rechecked.accessToken) {
+                        saveTokens(context, refreshed.accessToken, refreshed.refreshToken)
+                        return@withLock refreshed.accessToken
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("VicSessionManager", "refreshCurrentSession failed: ${e.message}")
+                }
+            }
+
+            refreshUsingStoredToken(context)?.let { return@withLock it }
+
+            if (!forceRefresh) {
+                val storedAccess = getAccessToken(context)
+                if (!storedAccess.isNullOrBlank()) {
+                    return@withLock storedAccess
+                }
+            }
+
+            throw IllegalStateException("Session expired or refresh token already used. Please sign in again.")
+        }
     }
 
     suspend fun clearSession(context: Context) {

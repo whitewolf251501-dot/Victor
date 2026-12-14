@@ -4,11 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -30,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velmora.vic.ui.theme.*
 
+private enum class AuthTab { PASSWORD, PIN, RECOVERY }
+
 @Composable
 fun LoginScreen(
     viewModel: AuthViewModel,
@@ -39,13 +43,18 @@ fun LoginScreen(
     val uiState by viewModel.uiState.collectAsState()
     val focusManager = LocalFocusManager.current
 
-    var email by remember { mutableStateOf("") }
+    var activeTab by remember(uiState.trustedDevice) {
+        mutableStateOf(if (uiState.trustedDevice) AuthTab.PIN else AuthTab.PASSWORD)
+    }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var isMagicLinkMode by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var recoveryKey by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
 
     LaunchedEffect(uiState.isAuthenticated) {
-        if (uiState.isAuthenticated) {
+        if (uiState.isAuthenticated && uiState.rotatedRecoveryKey == null) {
             onLoginSuccess()
         }
     }
@@ -53,43 +62,90 @@ fun LoginScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VictorBackground)
-            .padding(24.dp)
+            .background(Color(0xFF07111B))
+            .padding(20.dp)
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .verticalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(16.dp))
-                .background(VictorSurface)
-                .border(1.dp, VictorBorder, RoundedCornerShape(16.dp))
-                .padding(28.dp),
+                .background(Color(0xFF0D1928))
+                .border(1.dp, Color(0x2494B2D6), RoundedCornerShape(16.dp))
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header HUD
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "VICTOR NOCTIS",
+                    text = "VICTOR",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
-                    color = VictorCyan,
-                    letterSpacing = 2.sp
+                    color = Color(0xFF28C8E8),
+                    letterSpacing = 3.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "SYSTEM 07 • SECURE COMPANION CLIENT",
+                    text = if (uiState.trustedDevice) "TRUSTED DEVICE • PIN OR PASSWORD" else "OWNER AUTHENTICATION",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     color = VictorTextTertiary
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (!uiState.authConfigured) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFFE3B257).copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE3B257).copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = "Owner authentication is not initialized on the hosted backend yet. Complete First-Time Setup on the web dashboard, then sign in here.",
+                        color = Color(0xFFE3B257),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
 
-            // Error Message Banner
+            // Tab Switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF122238))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    AuthTab.PASSWORD to "Password",
+                    AuthTab.PIN to "PIN",
+                    AuthTab.RECOVERY to "Recovery"
+                ).forEach { (tab, label) ->
+                    val selected = activeTab == tab
+                    Button(
+                        onClick = {
+                            activeTab = tab
+                            viewModel.clearError()
+                        },
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selected) Color(0xFF28C8E8) else Color.Transparent,
+                            contentColor = if (selected) Color(0xFF07111B) else Color(0xFFA3B2C6)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = uiState.error != null) {
                 uiState.error?.let { err ->
                     Surface(
@@ -108,150 +164,158 @@ fun LoginScreen(
                 }
             }
 
-            // Magic Link Sent Banner
-            AnimatedVisibility(visible = uiState.magicLinkSent) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = VictorEmerald.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, VictorEmerald.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = "Authentication link dispatched to $email. Check your inbox to authorize this terminal.",
-                        color = VictorEmerald,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(12.dp)
+            when (activeTab) {
+                AuthTab.PASSWORD -> {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            viewModel.clearError()
+                        },
+                        label = { Text("Master Password") },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFF28C8E8)) },
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle visibility",
+                                    tint = VictorTextTertiary
+                                )
+                            }
+                        },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                viewModel.signInWithMasterPassword(password)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-            }
 
-            // Email Field
-            OutlinedTextField(
-                value = email,
-                onValueChange = {
-                    email = it
-                    viewModel.clearError()
-                },
-                label = { Text("Owner Email", color = VictorTextSecondary) },
-                leadingIcon = {
-                    Icon(Icons.Default.Email, contentDescription = null, tint = VictorCyan)
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
-                    imeAction = if (isMagicLinkMode) ImeAction.Done else ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        if (isMagicLinkMode) viewModel.signInWithMagicLink(email)
-                    }
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = VictorCyan,
-                    unfocusedBorderColor = VictorBorder,
-                    focusedTextColor = VictorTextPrimary,
-                    unfocusedTextColor = VictorTextPrimary,
-                    cursorColor = VictorCyan
-                ),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            )
-
-            // Password Field (if not magic link mode)
-            if (!isMagicLinkMode) {
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        viewModel.clearError()
-                    },
-                    label = { Text("Secret Key", color = VictorTextSecondary) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = VictorCyan)
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Icon(
-                                if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null,
-                                tint = VictorTextSecondary
-                            )
-                        }
-                    },
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
+                    Button(
+                        onClick = {
                             focusManager.clearFocus()
-                            viewModel.signInWithPassword(email, password)
+                            viewModel.signInWithMasterPassword(password)
+                        },
+                        enabled = !uiState.isLoading && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF28C8E8),
+                            contentColor = Color(0xFF07111B)
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text("UNLOCK VICTOR", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                         }
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VictorCyan,
-                        unfocusedBorderColor = VictorBorder,
-                        focusedTextColor = VictorTextPrimary,
-                        unfocusedTextColor = VictorTextPrimary,
-                        cursorColor = VictorCyan
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-            }
-
-            // Submit Button
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    if (isMagicLinkMode) {
-                        viewModel.signInWithMagicLink(email)
-                    } else {
-                        viewModel.signInWithPassword(email, password)
                     }
-                },
-                enabled = !uiState.isLoading,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = VictorCyan,
-                    contentColor = Color.Black
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                if (uiState.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.Black
-                    )
-                } else {
-                    Text(
-                        text = if (isMagicLinkMode) "TRANSMIT MAGIC LINK" else "AUTHORIZE TERMINAL",
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
-                    )
                 }
-            }
 
-            // Mode Toggle
-            TextButton(
-                onClick = {
-                    isMagicLinkMode = !isMagicLinkMode
-                    viewModel.clearError()
+                AuthTab.PIN -> {
+                    if (!uiState.trustedDevice) {
+                        Text(
+                            text = "PIN quick unlock is only enabled after signing in with your Master Password on this device.",
+                            color = VictorTextTertiary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { raw ->
+                            pin = raw.filter { it.isDigit() }.take(6)
+                            viewModel.clearError()
+                        },
+                        label = { Text("6-Digit PIN") },
+                        enabled = uiState.trustedDevice,
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                if (pin.length == 6) viewModel.signInWithPin(pin)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus()
+                            viewModel.signInWithPin(pin)
+                        },
+                        enabled = !uiState.isLoading && uiState.trustedDevice && pin.length == 6,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF28C8E8),
+                            contentColor = Color(0xFF07111B)
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text("PIN UNLOCK", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
-            ) {
-                Text(
-                    text = if (isMagicLinkMode) "Use Password Authorization" else "Request Magic Link Authentication",
-                    color = VictorTextSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
+
+                AuthTab.RECOVERY -> {
+                    OutlinedTextField(
+                        value = recoveryKey,
+                        onValueChange = { recoveryKey = it.uppercase() },
+                        label = { Text("One-Time Recovery Key") },
+                        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = Color(0xFF9275F4)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text("New Master Password (10+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { raw -> newPin = raw.filter { it.isDigit() }.take(6) },
+                        label = { Text("New 6-Digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus()
+                            viewModel.recoverWithKey(recoveryKey, newPassword, newPin)
+                        },
+                        enabled = !uiState.isLoading && recoveryKey.isNotBlank() && newPassword.length >= 10 && newPin.length == 6,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF9275F4),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("RECOVER & ROTATE", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                }
             }
         }
     }

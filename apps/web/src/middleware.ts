@@ -62,8 +62,10 @@ export async function middleware(request: NextRequest) {
     pathname === '/setup' ||
     pathname.startsWith('/api/auth');
 
-  // If user is not authenticated and trying to access a protected route
-  if (!user && !isPublicRoute) {
+  const screenLocked = request.cookies.get('victor_screen_locked')?.value === '1';
+
+  // If user is not authenticated (or screen is locked) and trying to access a protected route
+  if ((!user || screenLocked) && !isPublicRoute) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
         { error: 'Unauthorized: Valid session required.' },
@@ -75,10 +77,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // If user is authenticated and navigating to login, redirect to home
-  if (user && pathname === '/login') {
+  // If user is authenticated (and not screen-locked) and navigating to login, redirect to Command Centre
+  if (user && !screenLocked && pathname === '/login') {
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = '/';
+    homeUrl.pathname = '/command';
     return NextResponse.redirect(homeUrl);
   }
 

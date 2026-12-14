@@ -223,7 +223,9 @@ class DeviceActionExecutor(private val context: Context) {
         }
 
         val batteryStr = if (pct >= 0) "$pct% (${if (charging) "Charging" else "Discharging"})" else "Unknown"
-        val summary = "Device ${Build.MODEL} (Android ${Build.VERSION.RELEASE}) — Battery: $batteryStr, Storage Free: ${freeMb}MB / ${totalMb}MB, Network: $networkType"
+        val freeGb = String.format(java.util.Locale.US, "%.1f", freeMb / 1024.0)
+        val totalGb = String.format(java.util.Locale.US, "%.1f", totalMb / 1024.0)
+        val summary = "Your ${Build.MODEL} is at $batteryStr, connected via $networkType, with ${freeGb} GB / ${totalGb} GB storage free."
         return DeviceExecutionResult(
             executionId = executionId,
             capabilityId = capId,
@@ -530,18 +532,42 @@ class DeviceActionExecutor(private val context: Context) {
         val calIntent = Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
             putExtra(CalendarContract.Events.TITLE, title)
+            if (hm != null) {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(java.util.Calendar.HOUR_OF_DAY, hm.first)
+                cal.set(java.util.Calendar.MINUTE, hm.second)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                if (cal.timeInMillis < System.currentTimeMillis()) {
+                    cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                }
+                val beginMs = cal.timeInMillis
+                val endMs = beginMs + 30 * 60 * 1000L
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMs)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+                putExtra(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (calIntent.resolveActivity(context.packageManager) != null) {
             context.startActivity(calIntent)
+            val timeDesc = hm?.let { " for %02d:%02d".format(it.first, it.second) } ?: ""
             return DeviceExecutionResult(
                 executionId = executionId,
                 capabilityId = capId,
                 status = "succeeded",
                 verified = true,
                 verificationMethod = "android_calendar_insert",
-                summary = "Opened calendar event reminder for '$title'.",
-                output = mapOf("title" to title),
+                summary = "Opened Calendar draft for '$title'$timeDesc. Tap Save in Calendar to persist.",
+                output = buildMap {
+                    put("title", title)
+                    if (hm != null) {
+                        put("hour", hm.first.toString())
+                        put("minute", hm.second.toString())
+                        put("timezone", java.util.TimeZone.getDefault().id)
+                    }
+                    put("persisted", "pending_user_save")
+                },
                 durationMs = System.currentTimeMillis() - startMs
             )
         }

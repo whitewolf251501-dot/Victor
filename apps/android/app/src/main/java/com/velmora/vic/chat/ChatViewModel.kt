@@ -139,15 +139,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             error = null
                         )
                     }
-                    if (resolvedConvId.isNotBlank()) {
-                        loadMessages(resolvedConvId)
-                    }
-
-                    if (VoiceOutputManager.isTtsEnabled(getApplication())) {
+                    if (payload.action == null && VoiceOutputManager.isTtsEnabled(getApplication())) {
                         VoiceOutputManager.speak(payload.response)
                     }
 
-                    handleActionPayload(payload.action)
+                    handleActionPayload(payload.action, streamId)
                 },
                 onFailure = { err ->
                     // Remove partial streamed bubble on error before offline fallback check
@@ -255,17 +251,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(lastExecutionSummary = null) }
     }
 
-    private fun handleActionPayload(action: ActionPayload?) {
+    private fun handleActionPayload(action: ActionPayload?, targetMessageId: String? = null) {
         if (action == null) return
         viewModelScope.launch {
             val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 deviceExecutor.execute(action)
             }
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val updatedMessages = if (targetMessageId != null) {
+                    state.messages.map { m ->
+                        if (m.id == targetMessageId) m.copy(content = outcome.summary) else m
+                    }
+                } else {
+                    state.messages
+                }
+                state.copy(
+                    messages = updatedMessages,
                     lastExecutionSummary = outcome.summary,
-                    error = if (outcome.status != "succeeded" && outcome.error != null) outcome.summary else it.error
+                    error = if (outcome.status != "succeeded" && outcome.error != null) outcome.summary else state.error
                 )
+            }
+            if (VoiceOutputManager.isTtsEnabled(getApplication())) {
+                VoiceOutputManager.speak(outcome.summary)
             }
             if (outcome.verified && outcome.status == "succeeded") {
                 CompanionStateController.transition(

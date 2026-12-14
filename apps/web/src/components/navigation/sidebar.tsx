@@ -7,6 +7,15 @@ import { WolfAvatar } from '../victor/wolf-avatar';
 
 const NAV_ITEMS = [
   {
+    name: 'Command & Studio',
+    href: '/command',
+    icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 6a4 4 0 110 8 4 4 0 010-8z" />
+      </svg>
+    ),
+  },
+  {
     name: 'Home',
     href: '/dashboard',
     icon: (

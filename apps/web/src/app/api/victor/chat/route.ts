@@ -14,8 +14,7 @@ import {
 } from '@victor/core';
 import {
   authenticateRequest,
-  createUserEmbeddingService,
-  resolveModelRouter,
+  resolveUserIntelligenceDeps,
   assembleIntelligenceContext,
   persistMessageSafe,
   maybeCheckpointConversationSummary,
@@ -175,7 +174,13 @@ interface ActionIntent {
 }
 
 function parseExplicitMemoryCommand(text: string): ExplicitMemoryCommand | null {
-  const clean = text.trim().replace(/[?!.]+$/, '').trim();
+  // Strip any Android context/personality prefix lines before matching explicit memory directives
+  const stripped = text
+    .split('\n')
+    .filter((line) => !/^\[(?:CURRENT APP|SCREEN CONTEXT|User Personality Directive):/i.test(line.trim()))
+    .join(' ')
+    .trim();
+  const clean = stripped.replace(/[?!.]+$/, '').trim();
 
   // 1. Remember: "remember that X", "remember to X", "remember X"
   const rememberMatch = /^remember(?:\s+that|\s+to)?\s+(.+)$/i.exec(clean);
@@ -776,7 +781,12 @@ export async function POST(request: NextRequest) {
                 executionId,
                 actionIntent.params
               );
-              victorResponse = `Dispatching ${actionIntent.actionName} to your device...`;
+              victorResponse =
+                actionIntent.capabilityId === 'vic.device.info'
+                  ? 'Checking your device status...'
+                  : actionIntent.capabilityId === 'vic.reminder.set'
+                  ? 'Opening reminder setup on your device...'
+                  : `Running ${actionIntent.actionName} on your device...`;
             } else if (registry.getAdapter(actionIntent.capabilityId)) {
               const execResult = await capabilityInvoker.invoke(
                 {
@@ -811,8 +821,7 @@ export async function POST(request: NextRequest) {
           }
         } else {
           // Standard AI generation flow with unified Memory + Hybrid RAG + ContextAssembler + ModelRouter
-          const embedder = await createUserEmbeddingService(supabase, user.id);
-          const modelRouter = await resolveModelRouter(supabase, user.id);
+          const { embedder, modelRouter } = await resolveUserIntelligenceDeps(supabase, user.id);
 
           if (!modelRouter) {
             return NextResponse.json({
@@ -918,12 +927,15 @@ export async function POST(request: NextRequest) {
                     .update(convUpdates)
                     .eq('id', conversation.id);
 
-                  scheduleAutoMemoryExtraction({
-                    message,
-                    victorResponse: fullReply || 'Standing by, Commander.',
-                    conversationId: conversation.id,
-                    memoryManager,
-                  });
+                  await Promise.race([
+                    scheduleAutoMemoryExtraction({
+                      message,
+                      victorResponse: fullReply || 'Standing by, Commander.',
+                      conversationId: conversation.id,
+                      memoryManager,
+                    }),
+                    new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+                  ]);
 
                   void maybeCheckpointConversationSummary({
                     supabase,

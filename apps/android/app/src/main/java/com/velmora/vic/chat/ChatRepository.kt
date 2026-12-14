@@ -99,18 +99,19 @@ class ChatRepository(private val context: Context) {
             if (key.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Groq API key is empty."))
             }
-            val token = resolveBearerToken()
             val baseUrl = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
 
-            val saveRes: HttpResponse = httpClient.post("$baseUrl/api/settings/api-keys") {
-                contentType(ContentType.Application.Json)
-                header(HttpHeaders.Authorization, "Bearer $token")
-                setBody(buildJsonObject {
-                    put("provider", "groq")
-                    put("api_key", key)
-                    put("model_override", modelName)
-                    put("is_active", true)
-                })
+            val saveRes: HttpResponse = executeWithAuthRetry { token ->
+                httpClient.post("$baseUrl/api/settings/api-keys") {
+                    contentType(ContentType.Application.Json)
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    setBody(buildJsonObject {
+                        put("provider", "groq")
+                        put("api_key", key)
+                        put("model_override", modelName)
+                        put("is_active", true)
+                    })
+                }
             }
             if (!saveRes.status.isSuccess()) {
                 return@withContext Result.failure(
@@ -118,13 +119,15 @@ class ChatRepository(private val context: Context) {
                 )
             }
 
-            val testRes: HttpResponse = httpClient.post("$baseUrl/api/settings/api-keys/test") {
-                contentType(ContentType.Application.Json)
-                header(HttpHeaders.Authorization, "Bearer $token")
-                setBody(buildJsonObject {
-                    put("provider", "groq")
-                    put("model_override", modelName)
-                })
+            val testRes: HttpResponse = executeWithAuthRetry { token ->
+                httpClient.post("$baseUrl/api/settings/api-keys/test") {
+                    contentType(ContentType.Application.Json)
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    setBody(buildJsonObject {
+                        put("provider", "groq")
+                        put("model_override", modelName)
+                    })
+                }
             }
             val testBodyText = testRes.bodyAsText()
             val testJson = try {
@@ -240,6 +243,9 @@ class ChatRepository(private val context: Context) {
                         val fullText = StringBuilder()
                         var finalConvId = conversationId ?: ""
                         var finalMessageId: String? = null
+                        var finalApprovalToken: String? = null
+                        var finalPendingAction: PendingActionPayload? = null
+                        var finalAction: ActionPayload? = null
                         var streamError: String? = null
 
                         while (!channel.isClosedForRead) {
@@ -262,6 +268,15 @@ class ChatRepository(private val context: Context) {
                                 if (!frame.messageId.isNullOrBlank()) {
                                     finalMessageId = frame.messageId
                                 }
+                                if (!frame.approvalToken.isNullOrBlank()) {
+                                    finalApprovalToken = frame.approvalToken
+                                }
+                                if (frame.pendingAction != null) {
+                                    finalPendingAction = frame.pendingAction
+                                }
+                                if (frame.action != null) {
+                                    finalAction = frame.action
+                                }
                                 if (fullText.isEmpty() && !frame.response.isNullOrBlank()) {
                                     fullText.append(frame.response)
                                 }
@@ -275,7 +290,10 @@ class ChatRepository(private val context: Context) {
                                 ChatResponsePayload(
                                     response = fullText.toString().ifBlank { "Standing by, Commander." },
                                     conversationId = finalConvId,
-                                    messageId = finalMessageId
+                                    messageId = finalMessageId,
+                                    approvalToken = finalApprovalToken,
+                                    pendingAction = finalPendingAction,
+                                    action = finalAction
                                 )
                             )
                         }

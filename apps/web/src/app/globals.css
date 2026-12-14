@@ -18,6 +18,70 @@
   --vic-muted: #64748b;
   --background: var(--vic-black);
   --foreground: var(--vic-text);
+  --surface: #0d1928;
+  --surface-2: #122238;
+  --elevated: #172a40;
+  --card: #0d1928;
+  --card-foreground: #f1f5fc;
+  --popover: #172a40;
+  --popover-foreground: #f1f5fc;
+  --primary: #28c8e8;
+  --primary-foreground: #07111b;
+  --secondary: #122238;
+  --secondary-foreground: #f1f5fc;
+  --muted: #122238;
+  --muted-foreground: #a3b2c6;
+  --subtle: #71839b;
+  --accent: #172a40;
+  --accent-foreground: #f1f5fc;
+  --destructive: #e0656b;
+  --border: rgb(148 178 214 / 0.14);
+  --input: rgb(148 178 214 / 0.18);
+  --ring: #28c8e8;
+  --cyan: #28c8e8;
+  --violet: #9275f4;
+  --success: #5cc48f;
+  --warning: #e3b257;
+  --danger: #e0656b;
+  --radius: 0.875rem;
+}
+
+.glass-panel {
+  background: rgb(7 17 27 / 0.78);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+
+.victor-atmosphere {
+  background:
+    radial-gradient(70% 50% at 12% -10%, rgb(40 200 232 / 0.07), transparent 60%),
+    radial-gradient(60% 45% at 100% 0%, rgb(146 117 244 / 0.06), transparent 60%),
+    #07111b;
+}
+
+.victor-orbit-ring {
+  border: 1px solid rgb(148 178 214 / 0.12);
+  border-radius: 9999px;
+}
+
+html[data-text='large'] {
+  font-size: 17px;
+}
+
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='system'] *,
+  html[data-motion='system'] *::before,
+  html[data-motion='system'] *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
 }
 
 .font-orbitron { font-family: 'Orbitron', monospace; }

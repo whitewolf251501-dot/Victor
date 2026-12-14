@@ -47,7 +47,10 @@ data class StreamEventPayload(
     val conversationId: String? = null,
     val messageId: String? = null,
     val error: String? = null,
-    val requiresSetup: Boolean? = null
+    val requiresSetup: Boolean? = null,
+    val approvalToken: String? = null,
+    val pendingAction: PendingActionPayload? = null,
+    val action: ActionPayload? = null
 )
 
 @Serializable

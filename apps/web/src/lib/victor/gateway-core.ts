@@ -116,11 +116,28 @@ function instantiateProviderFromSetting(setting: DbApiSetting): ModelProvider | 
   });
 }
 
-export async function resolveModelRouter(
+export async function resolveUserIntelligenceDeps(
   supabase: SupabaseClient,
   ownerId: string
-): Promise<ModelRouter | null> {
+): Promise<{
+  embedder: MultiProviderEmbeddingService;
+  modelRouter: ModelRouter | null;
+}> {
   const settings = await loadUserApiSettings(supabase, ownerId);
+  const gemini = settings.find((s) => s.provider === 'gemini');
+  const openai = settings.find((s) => s.provider === 'openai');
+
+  const embedder = new MultiProviderEmbeddingService({
+    geminiApiKey: gemini?.api_key,
+    openaiApiKey: openai?.api_key,
+    openaiBaseUrl: openai?.base_url ?? undefined,
+  });
+
+  const modelRouter = buildModelRouterFromSettings(settings);
+  return { embedder, modelRouter };
+}
+
+function buildModelRouterFromSettings(settings: DbApiSetting[]): ModelRouter | null {
   const llmSettings = settings.filter((s) => s.provider !== 'brave');
   const activeSetting = llmSettings.find((s) => s.is_active);
   const secondarySettings = llmSettings.filter((s) => !s.is_active);
@@ -177,6 +194,14 @@ export async function resolveModelRouter(
   });
 }
 
+export async function resolveModelRouter(
+  supabase: SupabaseClient,
+  ownerId: string
+): Promise<ModelRouter | null> {
+  const settings = await loadUserApiSettings(supabase, ownerId);
+  return buildModelRouterFromSettings(settings);
+}
+
 export const GATEWAY_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -213,8 +238,12 @@ export async function assembleIntelligenceContext(params: {
   const effectiveProjectTag = projectTag?.trim() || workingMemory.activeProject;
 
   let queryEmbedding: number[] | undefined;
-  if (embedder?.isConfigured()) {
-    const emb = await embedder.embedText(query).catch(() => null);
+  const wordCount = query.trim().split(/\s+/).filter(Boolean).length;
+  if (embedder?.isConfigured() && wordCount > 3) {
+    const emb = await Promise.race([
+      embedder.embedText(query).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+    ]);
     if (emb?.vector) queryEmbedding = emb.vector;
   }
 

@@ -66,11 +66,11 @@ fun ControlDeckScreen(
         }
     }
 
-    // Resolve effective dashboard URL dynamically from VicConfig (DataStore override or BuildConfig/emulator host)
-    var dashboardUrl by remember { mutableStateOf("${VicConfig.defaultWebApiUrl}/dashboard") }
+    // Resolve effective Command Centre URL dynamically from VicConfig
+    var dashboardUrl by remember { mutableStateOf("${VicConfig.defaultWebApiUrl}/command") }
     LaunchedEffect(Unit) {
         val effectiveBase = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
-        val resolved = "$effectiveBase/dashboard"
+        val resolved = "$effectiveBase/command"
         dashboardUrl = resolved
         webViewRef?.loadUrl(resolved)
     }
@@ -90,6 +90,8 @@ fun ControlDeckScreen(
                     setBackgroundColor(android.graphics.Color.parseColor("#070b12"))
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
@@ -122,7 +124,7 @@ fun ControlDeckScreen(
                             if (request?.isForMainFrame == true) {
                                 isLoading = false
                                 // Fallback to remote webApiUrl if localhost:3000 is unavailable
-                                val fallbackUrl = "${VicConfig.defaultWebApiUrl}/dashboard"
+                                val fallbackUrl = "${VicConfig.defaultWebApiUrl}/command"
                                 if (view?.url != fallbackUrl && fallbackUrl != dashboardUrl) {
                                     view?.loadUrl(fallbackUrl)
                                 } else {

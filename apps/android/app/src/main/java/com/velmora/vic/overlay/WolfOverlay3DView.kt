@@ -104,12 +104,20 @@ class WolfOverlay3DView @JvmOverloads constructor(
 
         fallback2DView = FallbackWolfCanvasView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            visibility = View.GONE
+            // Keep crisp HUD wolf visible immediately so HyperOS translucent overlays are never invisible
+            visibility = View.VISIBLE
         }
 
         createAndAttachWebView()
         addView(fallback2DView)
         addView(loadingSpinner)
+
+        // Watchdog: if WebGL inside TYPE_APPLICATION_OVERLAY does not become ready within 3.5s, stay on 2D HUD wolf
+        mainHandler.postDelayed({
+            if (!isReleased && !isModelReady) {
+                activateFallback2D()
+            }
+        }, 3500L)
     }
 
     private fun createAndAttachWebView() {
@@ -317,5 +325,13 @@ private class FallbackWolfCanvasView(context: Context) : View(context) {
             close()
         }
         canvas.drawPath(path, wolfPaint)
+
+        // Glowing tactical eyes for high-contrast visibility over any wallpaper
+        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = wolfPaint.color
+        }
+        canvas.drawCircle(cx - s * 0.28f, cy + s * 0.05f, (r * 0.09f).coerceAtLeast(3f), eyePaint)
+        canvas.drawCircle(cx + s * 0.28f, cy + s * 0.05f, (r * 0.09f).coerceAtLeast(3f), eyePaint)
     }
 }

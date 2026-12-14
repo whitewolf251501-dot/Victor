@@ -12,6 +12,6 @@ export default async function HomePage() {
     redirect('/login');
   }
 
-  // Redirect authenticated owner directly to primary chat interface
-  redirect('/chat');
+  // Redirect authenticated owner directly to integrated Command Centre & Control Studio
+  redirect('/command');
 }

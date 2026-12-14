@@ -42,7 +42,7 @@ import com.velmora.vic.settings.SettingsScreen
 import com.velmora.vic.ui.theme.*
 
 sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
-    object Deck : Screen("deck", "CONTROL DECK", Icons.Default.Dashboard)
+    object Deck : Screen("deck", "COMMAND", Icons.Default.Dashboard)
     object Chat : Screen("chat", "DIRECTIVE", Icons.AutoMirrored.Filled.Chat)
     object Memories : Screen("memories", "MEMORY", Icons.Default.Memory)
     object Settings : Screen("settings", "SETTINGS", Icons.Default.Settings)
@@ -103,7 +103,7 @@ fun VicNavGraph(
 
         if (!requestedRoute.isNullOrBlank()) {
             val target = if (requestedRoute == "login" && authState.isAuthenticated) {
-                if (onboardingCompleted) Screen.Chat.route else "onboarding"
+                if (onboardingCompleted) Screen.Deck.route else "onboarding"
             } else {
                 requestedRoute
             }
@@ -131,13 +131,13 @@ fun VicNavGraph(
     val startDestination = when {
         !authState.isAuthenticated -> "login"
         !onboardingCompleted -> "onboarding"
-        else -> Screen.Chat.route
+        else -> Screen.Deck.route
     }
 
     val bottomNavItems = listOf(
+        Screen.Deck,
         Screen.Chat,
         Screen.Memories,
-        Screen.Deck,
         Screen.Settings
     )
 
@@ -201,7 +201,7 @@ fun VicNavGraph(
                 LoginScreen(
                     viewModel = authViewModel,
                     onLoginSuccess = {
-                        val dest = if (onboardingCompleted) Screen.Chat.route else "onboarding"
+                        val dest = if (onboardingCompleted) Screen.Deck.route else "onboarding"
                         if (onboardingCompleted && Settings.canDrawOverlays(context)) {
                             val overlayIntent = Intent(context, VictorOverlayService::class.java).apply {
                                 action = VictorOverlayService.ACTION_START
@@ -225,7 +225,7 @@ fun VicNavGraph(
                 OnboardingScreen(
                     onOnboardingComplete = {
                         onboardingCompleted = true
-                        navController.navigate(Screen.Chat.route) {
+                        navController.navigate(Screen.Deck.route) {
                             popUpTo("onboarding") { inclusive = true }
                         }
                     }

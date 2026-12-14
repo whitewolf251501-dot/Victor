@@ -742,8 +742,12 @@ class VictorOverlayService : Service() {
         serviceScope.launch {
             try {
                 val result = chatRepository.sendMessage(text, activeConversationId)
+                if (result.isFailure) {
+                    android.util.Log.w("VictorOverlayAuth", "Overlay chat failed: ${result.exceptionOrNull()?.message}")
+                }
                 handleOverlayChatOutcome(result, originalText = text)
             } catch (e: Exception) {
+                android.util.Log.e("VictorOverlayAuth", "Overlay chat exception: ${e.message}")
                 handleOverlayChatOutcome(Result.failure(e), originalText = text)
             }
         }
