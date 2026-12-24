@@ -1,6 +1,11 @@
 package com.velmora.vic.chat
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -17,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +36,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velmora.vic.core.NetworkMonitor
+import com.velmora.vic.core.VictorContextStore
+import com.velmora.vic.screen.ScreenProjectionForegroundService
+import com.velmora.vic.screen.ScreenProjectionRequestActivity
 import com.velmora.vic.ui.theme.*
 import com.velmora.vic.voice.VoiceInputManager
 import com.velmora.vic.voice.VoiceInputState
@@ -55,6 +64,24 @@ fun ChatScreen(
     val voiceError by voiceInputManager.error.collectAsState()
 
     var inputText by remember { mutableStateOf("") }
+    var screenAttached by remember { mutableStateOf(VictorContextStore.hasPendingScreenshot()) }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                screenAttached = VictorContextStore.hasPendingScreenshot()
+            }
+        }
+        val filter = IntentFilter(ScreenProjectionForegroundService.ACTION_CAPTURE_COMPLETE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        onDispose {
+            try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+        }
+    }
 
     // Permission launcher for microphone
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -331,6 +358,27 @@ fun ChatScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Inspect Screen (authorized one-shot screenshot) button
+                    IconButton(
+                        onClick = { ScreenProjectionRequestActivity.launch(context) },
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (screenAttached) VictorCyan.copy(alpha = 0.22f) else VictorSurfaceVariant)
+                            .border(
+                                1.dp,
+                                if (screenAttached) VictorCyan else VictorBorder,
+                                CircleShape
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ScreenshotMonitor,
+                            contentDescription = "Capture Screen for Vision",
+                            tint = if (screenAttached) VictorCyan else VictorTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     // Voice mic button
                     IconButton(
                         onClick = {

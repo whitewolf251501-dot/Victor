@@ -35,3 +35,12 @@ Last Updated: 2026-12-24
 | Productivity Items (`productivity_items` table) | **BLOCKED (Migration Pending)** | `20261208000001_productivity_mvp.sql` not yet applied to live Supabase (`HTTP 404` on `productivity_items`) |
 | Email Delivery (`vic.email.send`) | **BLOCKED (Env Unconfigured)** | `RESEND_API_KEY` / `EMAIL_WEBHOOK_URL` not configured; `pack.communicator` honestly reports `degraded` |
 | Android Physical Device Voice E2E | **BLOCKED (No ADB Device)** | `adb` device not connected in current session |
+
+
+## Phase 3E & Final Device Verification Update (2026-12-24)
+
+- **Android Screen Capture -> Vision Pipeline:** Wired direct `Inspect Screen` (`ScreenProjectionRequestActivity.launch`) button and `BroadcastReceiver` attachment indicator into [ChatScreen.kt](file:///D:/Victor/apps/android/app/src/main/java/com/velmora/vic/chat/ChatScreen.kt) and `hasPendingScreenshot()` into [VictorContextStore.kt](file:///D:/Victor/apps/android/app/src/main/java/com/velmora/vic/core/VictorContextStore.kt); updated [gateway-core.ts](file:///D:/Victor/apps/web/src/lib/victor/gateway-core.ts) to instruct vision models on identifying places/landmarks/signage in attached screenshots/Reel frames and verifying via `web_search`.
+- **Secure Paired Windows Background Agent (`apps/windows-agent`):** Created `@victor/windows-agent` (separate from browser PWA) with explicit `/api/devices/pair` claiming, path-traversal & sensitive-file blocking (`.env`, `.pem`, `.key`, `pairing.json`), command allowlisting, shell metacharacter blocking, explicit user approval callback gating, and `audit.jsonl` logging (`5/5` unit tests passing).
+- **Monorepo Build:** `npm run build` (`@victor/shared`, `@victor/core`, `@victor/desktop`, `@victor/windows-agent`, `@victor/web`) -> **5/5 packages PASS**.
+- **Android APK & Physical Device (`89o7dmivnjqwmzf6`):** `.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon` -> **BUILD SUCCESSFUL in 2m 44s**; `adb -s 89o7dmivnjqwmzf6 install -r` -> **Success** (app data preserved); Cold launch `2044ms` (`Status: ok`), Hot foreground resume `784ms` (`Status: ok`), `0` `AndroidRuntime:E` crashes.
+- **Vercel Production Deploy:** **BLOCKED** — `D:\Victor\.vercel\project.json` belongs to `team_JnDsls4Vy1GxMM27EhQZ1BYq`, while local Vercel CLI is authenticated as `yugantargrowth-cmyk`.

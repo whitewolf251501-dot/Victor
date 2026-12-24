@@ -222,6 +222,12 @@ object VictorContextStore {
         pendingScreenshotCapturedAt = if (base64Jpeg != null) System.currentTimeMillis() else 0L
     }
 
+    fun hasPendingScreenshot(maxAgeMs: Long = 90_000L): Boolean {
+        val img = pendingScreenshotBase64 ?: return false
+        val age = System.currentTimeMillis() - pendingScreenshotCapturedAt
+        return img.isNotEmpty() && age <= maxAgeMs
+    }
+
     fun consumePendingScreenshot(maxAgeMs: Long = 90_000L): String? {
         val img = pendingScreenshotBase64 ?: return null
         val age = System.currentTimeMillis() - pendingScreenshotCapturedAt
