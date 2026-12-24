@@ -1,14 +1,17 @@
 package com.velmora.vic.deck
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -136,6 +139,22 @@ fun ControlDeckScreen(
                         }
 
                         webChromeClient = object : WebChromeClient() {
+                            override fun onPermissionRequest(request: PermissionRequest?) {
+                                val req = request ?: return
+                                val wantsAudio = req.resources?.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) == true
+                                val originHost = req.origin?.host?.lowercase() ?: ""
+                                val allowedHost = Uri.parse(VicConfig.defaultWebApiUrl).host?.lowercase() ?: "web-kappa-three-yxcipefm7j.vercel.app"
+                                val hasMicPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (wantsAudio && hasMicPerm && (originHost == allowedHost || originHost == "localhost" || originHost == "127.0.0.1")) {
+                                    req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                                } else {
+                                    req.deny()
+                                }
+                            }
+
                             override fun onShowFileChooser(
                                 webView: WebView?,
                                 callback: ValueCallback<Array<Uri>>?,
