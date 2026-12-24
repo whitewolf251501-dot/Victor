@@ -7,7 +7,7 @@ import type { ModuleId, WorkspaceId } from '@/lib/victor/types'
 import { cn } from '@/lib/utils'
 import { ModuleContent } from '../module-content'
 import { PageHeader } from '../ui/primitives'
-import { OrbitNav, ORBIT_QUERY, RadialLauncher } from './radial-nav'
+import { ORBIT_QUERY, RadialDock } from './radial-nav'
 import { OpenModuleProvider } from './navigation'
 import { TopBar } from './top-bar'
 import { useMediaQuery } from './use-media-query'
@@ -20,7 +20,7 @@ interface Selection {
 export function AppShell({ onLock }: { onLock: () => void }) {
   const { data: settings } = useSettings()
   const [selection, setSelection] = useState<Selection | null>(null)
-  const integrated = useMediaQuery(ORBIT_QUERY)
+  const isLandscape = useMediaQuery(ORBIT_QUERY)
 
   const preferred: Selection = {
     workspace: settings?.preferences.defaultWorkspace ?? 'command',
@@ -68,19 +68,12 @@ export function AppShell({ onLock }: { onLock: () => void }) {
         </a>
         <TopBar workspace={active.workspace} onSelectWorkspace={selectWorkspace} onLock={onLock} />
         <div className="flex min-h-0 flex-1">
-          {integrated && (
-            <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-[min(19rem,38%)] shrink-0 items-start justify-center overflow-y-auto border-r border-border bg-background/40 p-5 min-[720px]:flex">
-              <div className="w-full pt-2">
-                <OrbitNav {...orbitProps} />
-              </div>
-            </aside>
-          )}
           <main
             id="victor-main"
             tabIndex={-1}
             className={cn(
               'min-w-0 flex-1 p-4 outline-none sm:p-6 lg:p-8',
-              integrated ? 'pb-10' : 'pb-28',
+              isLandscape ? 'pb-10 pl-24 sm:pl-24' : 'pb-24',
               density === 'compact' ? 'text-[0.9375rem]' : '',
             )}
           >
@@ -98,7 +91,7 @@ export function AppShell({ onLock }: { onLock: () => void }) {
             </div>
           </main>
         </div>
-        {!integrated && <RadialLauncher {...orbitProps} />}
+        <RadialDock {...orbitProps} />
       </div>
     </OpenModuleProvider>
   )

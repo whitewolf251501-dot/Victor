@@ -134,63 +134,8 @@ fun VicNavGraph(
         else -> Screen.Deck.route
     }
 
-    val bottomNavItems = listOf(
-        Screen.Deck,
-        Screen.Chat,
-        Screen.Memories,
-        Screen.Settings
-    )
-
     Scaffold(
         containerColor = VictorBackground,
-        bottomBar = {
-            if (authState.isAuthenticated && currentRoute in bottomNavItems.map { it.route }) {
-                NavigationBar(
-                    containerColor = VictorSurface,
-                    modifier = Modifier.border(1.dp, VictorBorder)
-                ) {
-                    bottomNavItems.forEach { screen ->
-                        val isSelected = currentRoute == screen.route
-                        NavigationBarItem(
-                            icon = {
-                                Icon(
-                                    imageVector = screen.icon,
-                                    contentDescription = screen.title,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = screen.title,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 9.sp
-                                )
-                            },
-                            selected = isSelected,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = VictorCyan,
-                                selectedTextColor = VictorCyan,
-                                unselectedIconColor = VictorTextTertiary,
-                                unselectedTextColor = VictorTextTertiary,
-                                indicatorColor = VictorCyan.copy(alpha = 0.15f)
-                            ),
-                            onClick = {
-                                if (currentRoute != screen.route) {
-                                    navController.navigate(screen.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
     ) { innerPadding ->
         NavHost(
             navController = navController,
@@ -236,7 +181,8 @@ fun VicNavGraph(
                 ControlDeckScreen(
                     onNavigateToChat = { navController.navigate(Screen.Chat.route) },
                     onNavigateToMemories = { navController.navigate(Screen.Memories.route) },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                    onSessionExpired = { authViewModel.onWebViewSessionExpired() }
                 )
             }
 

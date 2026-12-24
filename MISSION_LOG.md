@@ -1,0 +1,57 @@
+# MISSION LOG — VICTOR NOCTIS
+
+## 2026-12-23 — Mission 0: Complete System Audit [COMPLETED]
+- Audited monorepo (`apps/web`, `packages/core`, `packages/shared`, `apps/android`, `apps/desktop`, `supabase/migrations`).
+- Baseline checks passed: `type-check`, `lint`, `@victor/core` (185/185), `@victor/web` (25/25), `npm run build` (4/4), Android `testDebugUnitTest assembleDebug`.
+- Identified external blockers:
+  1. `.env.local` Supabase host `seaicpwexrhauggyvsjl.supabase.co` returns `NXDOMAIN` (`ENOTFOUND`).
+  2. `adb devices -l` shows 0 connected Android devices/emulators.
+  3. Live Gemini `gemini-3.5-flash` returned HTTP 503 UNAVAILABLE; `gemini-3.5-flash-lite` returned HTTP 200 OK.
+
+## 2026-12-23 — Mission 1: Make the Web App Usable [CODE REPAIRS COMPLETED / LIVE DB BLOCKED]
+- **Fixed Setup & Migration Consistency**:
+  - Updated `MIGRATION_FILES` in `apps/web/src/app/api/setup/migrate/route.ts` and `apps/web/src/app/setup/page.tsx` to include all 11 migrations (`20261201000001_embedding_vectors.sql` and `20261208000001_productivity_mvp.sql`).
+  - Updated `GET /api/setup/migrate` to probe Supabase tables (`MIGRATION_TABLE_PROBES`) and report `applied`, `pending`, `unreachable`, or `missing` honestly instead of treating `fs.existsSync()` as `applied`.
+- **Fixed AI Provider Failover**:
+  - Updated `buildModelRouterFromSettings` in `apps/web/src/lib/victor/gateway-core.ts` to append `gemini-3.5-flash-lite` as an automatic fallback whenever `gemini-3.5-flash` is primary (both env and user DB settings).
+- **Wired Brave Search User Key**:
+  - Updated `vic.web.search` in `packages/core/src/capabilities/builtin-adapters.ts` to look up the owner's `brave` API key from `user_api_settings` when `context.supabase` and `context.ownerId` are present, falling back to `process.env.BRAVE_SEARCH_API_KEY` and DuckDuckGo.
+- **Removed Sample Integrations & `localStorage`-Only Settings**:
+  - Removed `SAMPLE_INTEGRATIONS` (including `Thalos`, `YUVI`, `Google Calendar`, `Smart home`) from `liveData.listIntegrations()` in `apps/web/src/lib/victor/services/live-service.ts`, replacing them with real provider status + `Email Delivery (Resend / Webhook)` health.
+  - Added `uiSettings` persistence in `apps/web/src/lib/victor/studio-config.ts` and `live-service.ts` so all `VictorSettings` sections sync to `/api/victor/studio` instead of remaining `localStorage`-only.
+- **Verified**:
+  - Added unit test in `apps/web/test/victor/live-service.test.ts` for `liveData.listIntegrations()`.
+  - Re-ran `npm run type-check` (3/3), `npm run lint` (0 errors/warnings), `npm run test` (`@victor/core` 185/185, `@victor/web` 26/26).
+
+## 2026-12-23 — Missions 2–6 Status
+- **Mission 2 (Memory & Context)**: Code & unit tests verified (`MemoryManager`, `HybridRetriever`, `ContextAssembler`, `MultiProviderEmbeddingService`). Live cross-session/cross-device recall **BLOCKED** by Supabase `NXDOMAIN`.
+- **Mission 3 (Daily Assistant)**: Code & capability adapters verified; Brave Search & Gemini failover repaired. Live E2E **BLOCKED** by Supabase `NXDOMAIN`.
+- **Mission 4 (Trust Engine / VTE)**: Verified L0–L4, SHA-256 payload binding, 5-min TTL, single-use tokens, idempotency, and `SecretSanitizer` across `@victor/core` and `@victor/web` test suites.
+- **Mission 5 (Android & Voice)**: `testDebugUnitTest assembleDebug` passes (`BUILD SUCCESSFUL`). Real-device voice/wake-word testing **BLOCKED** (`adb devices -l` empty).
+- **Mission 6 (Reliability & Isolation)**: `apps/desktop/main.js` confirmed isolated (not integrated into web/daily workflow). `Wolf3DCompanion` WebGL + 2D SVG fallback verified.
+
+## 2026-12-23 — Mission 7: Authentication & Mobile Experience Repair
+- **Phase 1 (Supabase Infrastructure)**:
+  - `supabase projects list` confirmed project `seaicpwexrhauggyvsjl` (`Victor`, `ap-northeast-2`) exists with status `INACTIVE` (paused).
+  - `.env.local`, `apps/android/local.properties`, and Vercel (`whitewolf251501-2827s-projects/web`) all already reference `seaicpwexrhauggyvsjl`. No replacement project created; no credentials overwritten.
+- **Phase 2 (Auth Repair)**:
+  - Updated `apps/web/src/app/api/auth/owner/status/route.ts` to use `authenticateRequest(request, supabase)` (supports both cookies and Android Bearer tokens).
+  - Updated `apps/android/app/src/main/java/com/velmora/vic/auth/AuthRepository.kt` to send Bearer token on `/api/auth/owner/status`, parse `authenticated` + backend error messages, and expose `tryRefreshSession()` / `clearLocalSession()`.
+  - Updated `apps/android/app/src/main/java/com/velmora/vic/auth/AuthViewModel.kt` to verify local tokens against `/api/auth/owner/status`, surface backend errors clearly, and handle `onWebViewSessionExpired()`.
+- **Phase 3 (WebView Repair)**:
+  - Updated `apps/android/app/src/main/java/com/velmora/vic/deck/ControlDeckScreen.kt` and `VicNavGraph.kt` to resolve `effectiveBase` before the first `loadUrl`, remove duplicate loading, and intercept `/login` redirects in `WebViewClient` without redirect loops.
+- **Phase 4 (Native Login Experience)**:
+  - Updated `apps/android/app/src/main/java/com/velmora/vic/auth/LoginScreen.kt` with 6-digit visual `PinDots` indicator, clean recovery key rotation confirmation step, and clean conditional setup notice.
+- **Phase 5 (Verification)**:
+  - Web `npm run type-check` (3/3), `npm run lint` (0 warnings/errors), `npm run test` (`@victor/core` 185/185, `@victor/web` 26/26): **PASS**.
+  - Android `./gradlew.bat testDebugUnitTest assembleDebug`: **PASS** (`BUILD SUCCESSFUL in 2m 35s`).
+  - Live Supabase auth & `adb` real-device testing: **BLOCKED** pending resuming `seaicpwexrhauggyvsjl` in Supabase Dashboard and connecting a physical Android device.
+
+## 2026-12-23 — Mission 7 Device Verification (Phases 1–5)
+- **Phase 1 (Detect Device)**: Connected `89o7dmivnjqwmzf6` — Xiaomi `22101316UP` (`rubypro_in`), Android `14`, `arm64-v8a`.
+- **Phase 2 (Install & Launch)**: Installed `apps/android/app/build/outputs/apk/debug/app-debug.apk` (`71,345,286` bytes) via `adb install -r` (`Success`). Launched `com.velmora.vic/.MainActivity` (`Status: ok`, `TotalTime: 628ms`). Logcat clean (`AndroidRuntime:E` empty).
+- **Phase 3 (Native Login UI on Physical Phone)**:
+  - Verified `Password` tab renders `VICTOR` / `OWNER AUTHENTICATION`, segmented tabs (`Password`, `PIN`, `Recovery`), and surfaces live backend error (`Backend auth error (HTTP 500): Failed to query owner account: fetch failed`) without crashing or showing noisy setup notices.
+  - Verified `PIN` tab switches cleanly and renders trusted-device explanation, 6-digit dot indicator, `6-Digit PIN` field, and `PIN UNLOCK` button.
+  - Verified `Recovery` tab switches cleanly and renders `One-Time Recovery Key`, `New Master Password (10+ chars)`, `New 6-Digit PIN`, and `RECOVER & ROTATE` button.
+- **Phase 4 (Command Deck & Live Auth)**: **BLOCKED** — Supabase project `seaicpwexrhauggyvsjl` (`Victor`) is still `INACTIVE` (paused).

@@ -75,10 +75,21 @@ export async function POST(request: NextRequest) {
     };
 
     await saveOwnerAuthRecord(serviceClient, owner, record);
-    await issueSupabaseSessionForOwner(serviceClient, supabase, owner);
+    const sessionPayload = await issueSupabaseSessionForOwner(serviceClient, supabase, owner);
+    const isAndroidClient = request.headers.get('x-victor-client') === 'android';
 
     const trustedToken = signTrustedDeviceToken(owner.id, record.version);
-    const response = NextResponse.json({ ok: true, recoveryKey }, { status: 201 });
+    const response = NextResponse.json(
+      isAndroidClient
+        ? {
+            ok: true,
+            recoveryKey,
+            session: sessionPayload,
+            trustedDeviceToken: trustedToken,
+          }
+        : { ok: true, recoveryKey },
+      { status: 201 }
+    );
     response.cookies.set(TRUSTED_DEVICE_COOKIE, trustedToken, {
       httpOnly: true,
       sameSite: 'lax',

@@ -102,3 +102,43 @@ test('liveData maps /api/tasks and /api/victor/tools responses without fabricati
     globalThis.fetch = originalFetch
   }
 })
+
+test('liveData.listIntegrations excludes sample integrations and reports real service state', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === '/api/settings/api-keys') {
+      return new Response(
+        JSON.stringify({
+          providers: [
+            { provider_id: 'gemini', name: 'Google Gemini', is_configured: true, model_override: 'gemini-3.5-flash' },
+            { provider_id: 'brave', name: 'Brave Search', is_configured: false },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    if (url.startsWith('/api/victor/tools')) {
+      return new Response(
+        JSON.stringify({
+          capabilities: [],
+          registryHealth: { 'vic.email.send': { status: 'degraded', reason: 'RESEND_API_KEY / EMAIL_WEBHOOK_URL not configured' } },
+          pendingApprovals: [],
+          recentExecutions: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 })
+  }) as typeof fetch
+
+  try {
+    const integrations = await liveData.listIntegrations()
+    assert.equal(integrations.length, 3)
+    assert.equal(integrations.some((i) => i.name.toLowerCase().includes('thalos') || i.name.toLowerCase().includes('yuvi')), false)
+    assert.equal(integrations.find((i) => i.id === 'provider-gemini')?.state, 'connected')
+    assert.equal(integrations.find((i) => i.id === 'service-email-send')?.state, 'not_connected')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

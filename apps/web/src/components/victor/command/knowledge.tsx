@@ -8,6 +8,7 @@ import { KNOWLEDGE_CATEGORY_LABELS } from '@/lib/victor/category-labels'
 import type { KnowledgeCategory } from '@/lib/victor/types'
 import { KEYS, refresh, useKnowledge } from '@/lib/victor/use-victor-data'
 import { Badge, Button, EmptyState, Field, FilterChip, INPUT_CLASS, LoadingText, Panel, SearchField, SELECT_CLASS, StatusMessage, TEXTAREA_CLASS } from '../ui/primitives'
+import { FileImportCard } from '../ui/file-import-card'
 
 const CATEGORIES = Object.keys(KNOWLEDGE_CATEGORY_LABELS) as KnowledgeCategory[]
 
@@ -61,7 +62,14 @@ export function CommandKnowledge() {
         )}
       </Panel>
 
-      <AddDocumentPanel />
+      <div className="space-y-6">
+        <FileImportCard
+          title="Upload File or .zip"
+          description="Drop in .md, .txt, .docx, .xlsx, .csv, or a .zip bundle to index into RAG."
+          defaultTarget="knowledge"
+        />
+        <AddDocumentPanel />
+      </div>
     </div>
   )
 }

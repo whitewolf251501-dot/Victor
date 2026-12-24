@@ -107,10 +107,20 @@ export async function POST(request: NextRequest) {
     });
 
     const supabase = await createClient();
-    await issueSupabaseSessionForOwner(serviceClient, supabase, owner);
+    const sessionPayload = await issueSupabaseSessionForOwner(serviceClient, supabase, owner);
+    const isAndroidClient = request.headers.get('x-victor-client') === 'android';
 
     const trustedToken = signTrustedDeviceToken(owner.id, nextVersion);
-    const response = NextResponse.json({ ok: true, recoveryKey: nextRecoveryKey });
+    const response = NextResponse.json(
+      isAndroidClient
+        ? {
+            ok: true,
+            recoveryKey: nextRecoveryKey,
+            session: sessionPayload,
+            trustedDeviceToken: trustedToken,
+          }
+        : { ok: true, recoveryKey: nextRecoveryKey }
+    );
     response.cookies.set(TRUSTED_DEVICE_COOKIE, trustedToken, {
       httpOnly: true,
       sameSite: 'lax',

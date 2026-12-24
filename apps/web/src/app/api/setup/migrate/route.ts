@@ -16,7 +16,22 @@ const MIGRATION_FILES = [
   '20261101000007_planning_orchestration_hardening.sql',
   '20261119000001_user_api_settings.sql',
   '20261201000001_embedding_vectors.sql',
+  '20261208000001_productivity_mvp.sql',
 ];
+
+const MIGRATION_TABLE_PROBES: Record<string, string> = {
+  '00000000000000_init.sql': 'profiles',
+  '20261101000001_victor_foundation.sql': 'memories',
+  '20261101000002_vte_pending_approvals.sql': 'pending_approvals',
+  '20261101000003_vte_hardening.sql': 'execution_records',
+  '20261101000004_device_pairing_and_revocation.sql': 'device_pairing_codes',
+  '20261101000005_memory_knowledge_hardening.sql': 'knowledge_documents',
+  '20261101000006_conversation_context_hardening.sql': 'conversation_summaries',
+  '20261101000007_planning_orchestration_hardening.sql': 'task_plans',
+  '20261119000001_user_api_settings.sql': 'user_api_settings',
+  '20261201000001_embedding_vectors.sql': 'knowledge_chunks',
+  '20261208000001_productivity_mvp.sql': 'productivity_items',
+};
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,16 +47,54 @@ export async function GET(request: NextRequest) {
     ];
     const migrationsDir = possibleDirs.find((d) => fs.existsSync(d));
 
-    const migrations = MIGRATION_FILES.map((file, index) => {
-      const exists = migrationsDir ? fs.existsSync(path.join(migrationsDir, file)) : false;
-      return {
-        id: index + 1,
-        filename: file,
-        applied: exists,
-        version: file.replace('.sql', ''),
-        status: exists ? 'applied' : 'missing',
-      };
-    });
+    const migrations = await Promise.all(
+      MIGRATION_FILES.map(async (file, index) => {
+        const exists = migrationsDir ? fs.existsSync(path.join(migrationsDir, file)) : false;
+        if (!exists) {
+          return {
+            id: index + 1,
+            filename: file,
+            applied: false,
+            version: file.replace('.sql', ''),
+            status: 'missing',
+          };
+        }
+
+        const probeTable = MIGRATION_TABLE_PROBES[file];
+        let applied = false;
+        let status: 'applied' | 'pending' | 'unreachable' = 'pending';
+
+        if (probeTable) {
+          try {
+            const { error: probeErr } = await supabase
+              .from(probeTable)
+              .select('*', { count: 'exact', head: true })
+              .limit(1);
+            if (!probeErr) {
+              applied = true;
+              status = 'applied';
+            } else if (
+              probeErr.message?.includes('fetch failed') ||
+              probeErr.message?.includes('ENOTFOUND')
+            ) {
+              status = 'unreachable';
+            } else {
+              status = 'pending';
+            }
+          } catch {
+            status = 'unreachable';
+          }
+        }
+
+        return {
+          id: index + 1,
+          filename: file,
+          applied,
+          version: file.replace('.sql', ''),
+          status,
+        };
+      })
+    );
 
     return NextResponse.json({
       success: true,

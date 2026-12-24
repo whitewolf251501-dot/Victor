@@ -64,6 +64,39 @@
   border-radius: 9999px;
 }
 
+@keyframes victor-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes victor-orbit-counter-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+.victor-orbit-roam {
+  animation: victor-orbit-spin 34s linear infinite;
+}
+
+.victor-orbit-roam-counter {
+  animation: victor-orbit-counter-spin 34s linear infinite;
+}
+
+.victor-orbit-pause-hover:hover .victor-orbit-roam,
+.victor-orbit-pause-hover:hover .victor-orbit-roam-counter,
+.victor-orbit-pause-hover:focus-within .victor-orbit-roam,
+.victor-orbit-pause-hover:focus-within .victor-orbit-roam-counter {
+  animation-play-state: paused;
+}
+
 html[data-text='large'] {
   font-size: 17px;
 }

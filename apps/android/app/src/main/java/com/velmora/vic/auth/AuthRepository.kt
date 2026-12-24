@@ -32,6 +32,7 @@ import kotlinx.serialization.json.put
 
 data class OwnerAuthStatus(
     val configured: Boolean,
+    val authenticated: Boolean,
     val trustedDevice: Boolean,
     val passwordLockedUntil: Long?,
     val pinLockedUntil: Long?,
@@ -58,22 +59,34 @@ class AuthRepository(private val context: Context) {
         try {
             val baseUrl = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
             val trustedToken = VicSessionManager.getTrustedDeviceToken(context)
+            val accessToken = VicSessionManager.getAccessToken(context)
             val response = httpClient.get("$baseUrl/api/auth/owner/status") {
                 header("X-Victor-Client", "android")
                 if (!trustedToken.isNullOrBlank()) {
                     header("X-Victor-Trusted-Device", trustedToken)
                 }
+                if (!accessToken.isNullOrBlank()) {
+                    header(HttpHeaders.Authorization, "Bearer $accessToken")
+                }
             }
             val bodyText = response.bodyAsText()
+            val obj = runCatching { json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
             if (response.status.value !in 200..299) {
-                return@withContext Result.failure(
-                    IllegalStateException("Auth status check failed (HTTP ${response.status.value})")
-                )
+                val serverErr = obj?.get("error")?.jsonPrimitive?.content
+                val msg = if (!serverErr.isNullOrBlank()) {
+                    "Backend auth error (HTTP ${response.status.value}): $serverErr"
+                } else {
+                    "Auth status check failed (HTTP ${response.status.value})"
+                }
+                return@withContext Result.failure(IllegalStateException(msg))
             }
-            val obj = json.parseToJsonElement(bodyText).jsonObject
+            if (obj == null) {
+                return@withContext Result.failure(IllegalStateException("Invalid auth status response from server"))
+            }
             Result.success(
                 OwnerAuthStatus(
                     configured = obj["configured"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    authenticated = obj["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false,
                     trustedDevice = obj["trustedDevice"]?.jsonPrimitive?.booleanOrNull ?: false,
                     passwordLockedUntil = obj["passwordLockedUntil"]?.jsonPrimitive?.longOrNull,
                     pinLockedUntil = obj["pinLockedUntil"]?.jsonPrimitive?.longOrNull,
@@ -99,6 +112,47 @@ class AuthRepository(private val context: Context) {
                 put("pin", pin)
             }
         )
+
+    suspend fun setupOwnerAccess(
+        password: String,
+        pin: String,
+        bootstrapToken: String,
+    ): Result<OwnerLoginSuccess> = withContext(Dispatchers.IO) {
+        try {
+            val baseUrl = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
+            val response = httpClient.post("$baseUrl/api/auth/owner/setup") {
+                header("X-Victor-Client", "android")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    buildJsonObject {
+                        put("password", password)
+                        put("pin", pin)
+                        put("bootstrapToken", bootstrapToken.trim())
+                    }.toString()
+                )
+            }
+            val bodyText = response.bodyAsText()
+            val obj = runCatching { json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
+            if (response.status.value !in 200..299 || obj?.get("ok")?.jsonPrimitive?.booleanOrNull != true) {
+                val errMsg = obj?.get("error")?.jsonPrimitive?.content
+                    ?: "Owner setup failed (HTTP ${response.status.value})."
+                return@withContext Result.failure(OwnerAuthException(errMsg))
+            }
+
+            val recoveryKey = obj["recoveryKey"]?.jsonPrimitive?.content
+            val hasSession = obj["session"]?.jsonObject != null
+            if (hasSession) {
+                return@withContext handleAuthResponse(baseUrl, response)
+            }
+
+            // Fallback when server /setup returns { ok, recoveryKey } without session:
+            // immediately sign in via /login using the newly configured password.
+            val loginRes = signInWithMasterPassword(password)
+            loginRes.map { it.copy(rotatedRecoveryKey = recoveryKey ?: it.rotatedRecoveryKey) }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun recoverWithKey(
         recoveryKey: String,
@@ -226,5 +280,25 @@ class AuthRepository(private val context: Context) {
 
     suspend fun isUserLoggedIn(): Boolean = withContext(Dispatchers.IO) {
         auth.currentSessionOrNull() != null || VicSessionManager.getAccessToken(context) != null
+    }
+
+    suspend fun clearLocalSession() = withContext(Dispatchers.IO) {
+        runCatching { auth.signOut() }
+        VicSessionManager.clearSession(context)
+        withContext(Dispatchers.Main) {
+            runCatching {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+            }
+        }
+    }
+
+    suspend fun tryRefreshSession(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val refreshed = VicSessionManager.resolveValidAccessToken(context, forceRefresh = true)
+            refreshed.isNotBlank()
+        } catch (_: Exception) {
+            false
+        }
     }
 }

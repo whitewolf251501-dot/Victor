@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,6 +53,11 @@ fun LoginScreen(
     var recoveryKey by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
+    var setupBootstrapToken by remember { mutableStateOf("") }
+    var setupPassword by remember { mutableStateOf("") }
+    var setupConfirmPassword by remember { mutableStateOf("") }
+    var setupPin by remember { mutableStateOf("") }
+    var setupConfirmPin by remember { mutableStateOf("") }
 
     LaunchedEffect(uiState.isAuthenticated) {
         if (uiState.isAuthenticated && uiState.rotatedRecoveryKey == null) {
@@ -97,21 +103,156 @@ fun LoginScreen(
                 )
             }
 
-            if (!uiState.authConfigured) {
+            if (!uiState.authConfigured && uiState.error == null) {
+                Text(
+                    text = "FIRST-TIME OWNER SETUP",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE3B257),
+                    letterSpacing = 2.sp
+                )
+            }
+
+            if (uiState.rotatedRecoveryKey != null) {
+                val newKey = uiState.rotatedRecoveryKey!!
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFFE3B257).copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE3B257).copy(alpha = 0.5f))
+                    color = Color(0xFF10B981).copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f))
                 ) {
-                    Text(
-                        text = "Owner authentication is not initialized on the hosted backend yet. Complete First-Time Setup on the web dashboard, then sign in here.",
-                        color = Color(0xFFE3B257),
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "NEW RECOVERY KEY",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10B981),
+                            letterSpacing = 2.sp
+                        )
+                        Text(
+                            text = newKey,
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Save this one-time key securely. It will not be shown again.",
+                            fontSize = 11.sp,
+                            color = VictorTextTertiary,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.clearRotatedRecoveryKey()
+                                onLoginSuccess()
+                            },
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF10B981),
+                                contentColor = Color(0xFF07111B)
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("I'VE SAVED IT — CONTINUE", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
-            }
+            } else if (!uiState.authConfigured) {
+                AnimatedVisibility(visible = uiState.error != null) {
+                    uiState.error?.let { err ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = VictorRose.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, VictorRose.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = err,
+                                color = VictorRose,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = setupBootstrapToken,
+                    onValueChange = { setupBootstrapToken = it; viewModel.clearError() },
+                    label = { Text("Owner Bootstrap Code") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = setupPassword,
+                    onValueChange = { setupPassword = it; viewModel.clearError() },
+                    label = { Text("Master Password (10+ chars)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = setupConfirmPassword,
+                    onValueChange = { setupConfirmPassword = it; viewModel.clearError() },
+                    label = { Text("Confirm Master Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = setupPin,
+                    onValueChange = { raw -> setupPin = raw.filter { it.isDigit() }.take(6); viewModel.clearError() },
+                    label = { Text("6-Digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = setupConfirmPin,
+                    onValueChange = { raw -> setupConfirmPin = raw.filter { it.isDigit() }.take(6); viewModel.clearError() },
+                    label = { Text("Confirm 6-Digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        focusManager.clearFocus()
+                        viewModel.setupOwnerAccess(
+                            password = setupPassword,
+                            confirmPassword = setupConfirmPassword,
+                            pin = setupPin,
+                            confirmPin = setupConfirmPin,
+                            bootstrapToken = setupBootstrapToken,
+                        )
+                    },
+                    enabled = !uiState.isLoading,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF28C8E8),
+                        contentColor = Color(0xFF07111B)
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("INITIALIZE VICTOR", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            } else {
 
             // Tab Switcher
             Row(
@@ -222,11 +363,34 @@ fun LoginScreen(
                 AuthTab.PIN -> {
                     if (!uiState.trustedDevice) {
                         Text(
-                            text = "PIN quick unlock is only enabled after signing in with your Master Password on this device.",
+                            text = "PIN quick unlock is enabled after signing in with your Master Password on this device.",
                             color = VictorTextTertiary,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
+                    }
+
+                    // 6-digit segmented dot indicator matching web PinDots
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                    ) {
+                        repeat(6) { index ->
+                            val filled = index < pin.length
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(if (filled) Color(0xFF28C8E8) else Color(0xFF122238))
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (filled) Color(0xFF28C8E8) else Color(0x3394B2D6),
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                     }
 
                     OutlinedTextField(
@@ -236,7 +400,7 @@ fun LoginScreen(
                             viewModel.clearError()
                         },
                         label = { Text("6-Digit PIN") },
-                        enabled = uiState.trustedDevice,
+                        enabled = uiState.trustedDevice && !uiState.isLoading,
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -316,6 +480,7 @@ fun LoginScreen(
                         Text("RECOVER & ROTATE", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                 }
+            }
             }
         }
     }

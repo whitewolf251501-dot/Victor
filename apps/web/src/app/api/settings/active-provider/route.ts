@@ -16,11 +16,19 @@ export async function GET(request: NextRequest) {
         .maybeSingle();
 
       if (activeSetting) {
+        const defaultModel =
+          activeSetting.provider === 'gemini'
+            ? 'gemini-2.5-flash'
+            : activeSetting.provider === 'groq'
+            ? 'llama-3.3-70b-versatile'
+            : activeSetting.provider === 'together'
+            ? 'meta-llama/Llama-3-70b-chat-hf'
+            : activeSetting.provider === 'mistral'
+            ? 'mistral-small-latest'
+            : 'gpt-4o-mini';
         return NextResponse.json({
           provider: activeSetting.provider,
-          model:
-            activeSetting.model_override ||
-            (activeSetting.provider === 'gemini' ? 'gemini-3.5-flash' : 'gpt-4o-mini'),
+          model: activeSetting.model_override || defaultModel,
           hasKey: true,
         });
       }

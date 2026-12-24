@@ -25,6 +25,7 @@ export function StudioOverview() {
     return <LoadingText>Loading Victor Core summary…</LoadingText>
   }
 
+  const connectedIntegrations = integrations.filter((integration) => integration.state === 'connected').length
   const planned = integrations.filter((integration) => integration.state === 'planned').length
   const registeredAgents = agents.filter((agent) => agent.connection === 'registered').length
 
@@ -34,7 +35,12 @@ export function StudioOverview() {
         <StatTile label="Assistant" value={settings.identity.assistantName} hint={`${settings.identity.tone} tone`} tone="cyan" />
         <StatTile label="Access" value={access.configured ? 'Configured' : 'Not set up'} hint="Password, PIN and recovery key" tone={access.configured ? 'success' : 'warning'} />
         <StatTile label="Agents" value={agents.length} hint={`${registeredAgents} registered, others planned or absent`} />
-        <StatTile label="Integrations" value={`0 of ${integrations.length}`} hint={`${planned} planned, none connected`} tone="violet" />
+        <StatTile
+          label="Integrations"
+          value={`${connectedIntegrations} of ${integrations.length}`}
+          hint={connectedIntegrations > 0 ? `${connectedIntegrations} active connection${connectedIntegrations === 1 ? '' : 's'}` : `${planned} planned, none connected`}
+          tone={connectedIntegrations > 0 ? 'success' : 'violet'}
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

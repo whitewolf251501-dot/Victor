@@ -34,22 +34,78 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkAuthStatus() {
         viewModelScope.launch {
-            val loggedIn = repository.isUserLoggedIn()
+            val hasLocalSession = repository.isUserLoggedIn()
             val statusResult = repository.fetchOwnerAuthStatus()
             val status = statusResult.getOrNull()
+
+            if (statusResult.isFailure) {
+                val errMsg = statusResult.exceptionOrNull()?.message
+                    ?: "Unable to reach Victor authentication service."
+                _uiState.update {
+                    it.copy(
+                        isAuthenticated = false,
+                        isAuthChecked = true,
+                        authConfigured = true,
+                        trustedDevice = false,
+                        error = errMsg,
+                    )
+                }
+                return@launch
+            }
+
+            var verifiedAuthenticated = false
+            var sessionExpiredMessage: String? = null
+
+            if (hasLocalSession && status != null) {
+                if (status.authenticated) {
+                    verifiedAuthenticated = true
+                } else {
+                    // Attempt token refresh and re-verify against backend
+                    val refreshed = repository.tryRefreshSession()
+                    val rechecked = if (refreshed) repository.fetchOwnerAuthStatus().getOrNull() else null
+                    if (rechecked?.authenticated == true) {
+                        verifiedAuthenticated = true
+                    } else {
+                        repository.clearLocalSession()
+                        sessionExpiredMessage = "Your session expired. Sign in to continue."
+                    }
+                }
+            }
+
             _uiState.update {
                 it.copy(
-                    isAuthenticated = loggedIn,
+                    isAuthenticated = verifiedAuthenticated,
                     isAuthChecked = true,
                     authConfigured = status?.configured ?: true,
                     trustedDevice = status?.trustedDevice ?: false,
                     lockedUntil = status?.pinLockedUntil ?: status?.passwordLockedUntil,
+                    error = sessionExpiredMessage,
                 )
             }
-            if (loggedIn) {
+            if (verifiedAuthenticated) {
                 deviceManager.onAppStart()
             }
         }
+    }
+
+    fun onWebViewSessionExpired() {
+        viewModelScope.launch {
+            repository.clearLocalSession()
+            val status = repository.fetchOwnerAuthStatus().getOrNull()
+            _uiState.update {
+                AuthUiState(
+                    isAuthenticated = false,
+                    isAuthChecked = true,
+                    authConfigured = status?.configured ?: true,
+                    trustedDevice = status?.trustedDevice ?: false,
+                    error = "Web session expired. Please sign in again.",
+                )
+            }
+        }
+    }
+
+    fun clearRotatedRecoveryKey() {
+        _uiState.update { it.copy(rotatedRecoveryKey = null) }
     }
 
     fun signInWithMasterPassword(password: String) {
@@ -87,6 +143,38 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoading = true, error = null) }
             val result = repository.recoverWithKey(recoveryKey.trim(), newPassword, newPin)
             handleLoginResult(result)
+        }
+    }
+
+    fun setupOwnerAccess(password: String, confirmPassword: String, pin: String, confirmPin: String, bootstrapToken: String) {
+        if (bootstrapToken.isBlank()) {
+            _uiState.update { it.copy(error = "Enter the owner bootstrap authorization code.") }
+            return
+        }
+        if (password.length < 10) {
+            _uiState.update { it.copy(error = "Master Password must be at least 10 characters.") }
+            return
+        }
+        if (password != confirmPassword) {
+            _uiState.update { it.copy(error = "Passwords do not match.") }
+            return
+        }
+        if (pin.length != 6 || !pin.all { it.isDigit() }) {
+            _uiState.update { it.copy(error = "PIN must be exactly 6 digits.") }
+            return
+        }
+        if (pin != confirmPin) {
+            _uiState.update { it.copy(error = "PINs do not match.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            val result = repository.setupOwnerAccess(password, pin, bootstrapToken)
+            handleLoginResult(result.map { it.copy() }.also { res ->
+                if (res.isSuccess) {
+                    _uiState.update { it.copy(authConfigured = true) }
+                }
+            })
         }
     }
 

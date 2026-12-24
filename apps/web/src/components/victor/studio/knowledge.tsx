@@ -4,6 +4,7 @@ import { KNOWLEDGE_CATEGORY_LABELS } from '@/lib/victor/category-labels'
 import { useSettings, useSettingsDraft } from '@/lib/victor/use-victor-data'
 import type { KnowledgeCategory, VictorSettings } from '@/lib/victor/types'
 import { LoadingText, Panel, Segmented, SettingsFooter, StatusMessage, Toggle } from '../ui/primitives'
+import { FileImportCard } from '../ui/file-import-card'
 
 type KnowledgeSettings = VictorSettings['knowledge']
 
@@ -28,6 +29,11 @@ function KnowledgeForm({ saved }: { saved: KnowledgeSettings }) {
 
   return (
     <div className="space-y-6">
+      <FileImportCard
+        title="Ingest Documents & .zip into RAG"
+        description="Upload .docx, .xlsx, .md, .txt, .csv, or a .zip bundle directly into Victor's HybridRetriever."
+        defaultTarget="knowledge"
+      />
       <Panel title="Sources" description={`${enabledCount} of ${Object.keys(draft.sourceEnabled).length} sources are available to retrieval.`}>
         <div className="divide-y divide-border">
           {Object.keys(SOURCE_LABELS).map((source) => (

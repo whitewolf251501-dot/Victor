@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { authenticateRequest } from '@/lib/victor/gateway-core';
 import {
   checkAttemptLock,
   isBootstrapEnvConfigured,
@@ -15,13 +16,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
-    const [{ data: userData }, { owner, authRecord }] = await Promise.all([
-      supabase.auth.getUser(),
+    const [{ user: authUser }, { owner, authRecord }] = await Promise.all([
+      authenticateRequest(request, supabase),
       resolveExistingOwnerUser(),
     ]);
 
     const configured = Boolean(authRecord?.configured);
-    const authenticated = Boolean(userData?.user && userData.user.id === owner.id);
+    const authenticated = Boolean(authUser && authUser.id === owner.id);
     const trustedCookie =
       request.cookies.get(TRUSTED_DEVICE_COOKIE)?.value ||
       request.headers.get('x-victor-trusted-device') ||

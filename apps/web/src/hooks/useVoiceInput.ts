@@ -12,25 +12,62 @@ export type VoiceInputState =
 export type VoiceInputError =
   | 'permission_denied'
   | 'not_supported'
-  | 'network_error';
+  | 'network_error'
+  | 'timeout'
+  | 'no_speech';
+
+export interface VoiceInputMetrics {
+  captureInitMs: number | null;
+  firstSpeechMs: number | null;
+  sttDurationMs: number | null;
+  submittedAt: string | null;
+}
 
 export interface UseVoiceInputOptions {
-  onAutoSubmit?: (transcript: string) => void;
+  onAutoSubmit?: (transcript: string, metrics: VoiceInputMetrics) => void;
+  onSpeechStart?: () => void;
   silenceTimeoutMs?: number;
+  noSpeechTimeoutMs?: number;
+  maxListenMs?: number;
+  lang?: string;
 }
 
 export function useVoiceInput({
   onAutoSubmit,
-  silenceTimeoutMs = 1500,
+  onSpeechStart,
+  silenceTimeoutMs = 1300,
+  noSpeechTimeoutMs = 8000,
+  maxListenMs = 30000,
+  lang = 'en-US',
 }: UseVoiceInputOptions = {}) {
   const [state, setState] = useState<VoiceInputState>('idle');
   const [transcript, setTranscript] = useState('');
+  const [isSpeechDetected, setIsSpeechDetected] = useState(false);
   const [error, setError] = useState<VoiceInputError | null>(null);
   const [isSupported, setIsSupported] = useState(false);
+  const [metrics, setMetrics] = useState<VoiceInputMetrics>({
+    captureInitMs: null,
+    firstSpeechMs: null,
+    sttDurationMs: null,
+    submittedAt: null,
+  });
 
   const recognitionRef = useRef<any>(null);
-  const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maxListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestTranscriptRef = useRef('');
+  const submittedRef = useRef(false);
+  const sessionStartRef = useRef<number>(0);
+  const firstSpeechAtRef = useRef<number | null>(null);
+  const captureInitMsRef = useRef<number | null>(null);
+
+  const onAutoSubmitRef = useRef(onAutoSubmit);
+  const onSpeechStartRef = useRef(onSpeechStart);
+  useEffect(() => {
+    onAutoSubmitRef.current = onAutoSubmit;
+    onSpeechStartRef.current = onSpeechStart;
+  }, [onAutoSubmit, onSpeechStart]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -41,31 +78,99 @@ export function useVoiceInput({
     }
   }, []);
 
-  const clearSilenceTimer = () => {
+  const clearAllTimers = useCallback(() => {
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
-  };
+    if (noSpeechTimerRef.current) {
+      clearTimeout(noSpeechTimerRef.current);
+      noSpeechTimerRef.current = null;
+    }
+    if (maxListenTimerRef.current) {
+      clearTimeout(maxListenTimerRef.current);
+      maxListenTimerRef.current = null;
+    }
+  }, []);
 
-  const stopListening = useCallback(() => {
-    clearSilenceTimer();
+  const teardownRecognition = useCallback((abort = false) => {
+    clearAllTimers();
+    setIsSpeechDetected(false);
     if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
       try {
-        recognitionRef.current.stop();
+        if (abort) {
+          rec.abort();
+        } else {
+          rec.stop();
+        }
       } catch {
         // Recognition already ended
       }
-      recognitionRef.current = null;
     }
+  }, [clearAllTimers]);
+
+  const submitTranscript = useCallback(
+    (text: string) => {
+      if (submittedRef.current) return;
+      const clean = text.trim();
+      if (!clean) {
+        teardownRecognition(false);
+        setState('idle');
+        return;
+      }
+
+      submittedRef.current = true;
+      const now = performance.now();
+      const finalMetrics: VoiceInputMetrics = {
+        captureInitMs: captureInitMsRef.current,
+        firstSpeechMs:
+          firstSpeechAtRef.current !== null && sessionStartRef.current > 0
+            ? Math.round(firstSpeechAtRef.current - sessionStartRef.current)
+            : null,
+        sttDurationMs:
+          sessionStartRef.current > 0 ? Math.round(now - sessionStartRef.current) : null,
+        submittedAt: new Date().toISOString(),
+      };
+      setMetrics(finalMetrics);
+      setState('processing');
+      teardownRecognition(false);
+      onAutoSubmitRef.current?.(clean, finalMetrics);
+    },
+    [teardownRecognition]
+  );
+
+  const stopListening = useCallback(() => {
+    if (latestTranscriptRef.current.trim() && !submittedRef.current) {
+      submitTranscript(latestTranscriptRef.current);
+      return;
+    }
+    teardownRecognition(false);
     setState('idle');
+  }, [submitTranscript, teardownRecognition]);
+
+  const cancelListening = useCallback(() => {
+    submittedRef.current = true;
+    latestTranscriptRef.current = '';
+    setTranscript('');
+    setError(null);
+    teardownRecognition(true);
+    setState('idle');
+  }, [teardownRecognition]);
+
+  const markIdle = useCallback(() => {
+    setState((current) => (current === 'processing' ? 'idle' : current));
   }, []);
 
   const startListening = useCallback(async () => {
     setError(null);
     setTranscript('');
     latestTranscriptRef.current = '';
-    clearSilenceTimer();
+    submittedRef.current = false;
+    firstSpeechAtRef.current = null;
+    captureInitMsRef.current = null;
+    clearAllTimers();
 
     if (typeof window === 'undefined') return;
 
@@ -80,100 +185,152 @@ export function useVoiceInput({
       return;
     }
 
+    // Stop any previous session cleanly before starting a new one
+    teardownRecognition(true);
+    sessionStartRef.current = performance.now();
     setState('requesting_permission');
-
-    // Explicitly prompt and verify microphone hardware permission
-    try {
-      if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        // Immediately release stream so SpeechRecognition can acquire exclusive control
-        stream.getTracks().forEach((track) => track.stop());
-      }
-    } catch (permErr: any) {
-      console.warn('[Victor Voice] Mic permission refused:', permErr);
-      setError('permission_denied');
-      setState('error');
-      return;
-    }
 
     try {
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      recognition.maxAlternatives = 1;
+      recognition.lang = lang;
 
       recognition.onstart = () => {
+        captureInitMsRef.current = Math.round(performance.now() - sessionStartRef.current);
         setState('listening');
+
+        // Guard against stuck mic when user says nothing
+        noSpeechTimerRef.current = setTimeout(() => {
+          if (!latestTranscriptRef.current.trim() && !submittedRef.current) {
+            setError('no_speech');
+            teardownRecognition(true);
+            setState('error');
+          }
+        }, noSpeechTimeoutMs);
+
+        // Hard cap on single listening turn so recognition never hangs indefinitely
+        maxListenTimerRef.current = setTimeout(() => {
+          if (!submittedRef.current) {
+            if (latestTranscriptRef.current.trim()) {
+              submitTranscript(latestTranscriptRef.current);
+            } else {
+              setError('timeout');
+              teardownRecognition(true);
+              setState('error');
+            }
+          }
+        }, maxListenMs);
+      };
+
+      recognition.onspeechstart = () => {
+        if (firstSpeechAtRef.current === null) {
+          firstSpeechAtRef.current = performance.now();
+        }
+        setIsSpeechDetected(true);
+        if (noSpeechTimerRef.current) {
+          clearTimeout(noSpeechTimerRef.current);
+          noSpeechTimerRef.current = null;
+        }
+        onSpeechStartRef.current?.();
+      };
+
+      recognition.onspeechend = () => {
+        setIsSpeechDetected(false);
       };
 
       recognition.onresult = (event: any) => {
-        let fullTranscript = '';
-        for (let i = 0; i < event.results.length; i++) {
-          fullTranscript += event.results[i][0].transcript;
+        if (submittedRef.current) return;
+        if (firstSpeechAtRef.current === null) {
+          firstSpeechAtRef.current = performance.now();
+          onSpeechStartRef.current?.();
+        }
+        if (noSpeechTimerRef.current) {
+          clearTimeout(noSpeechTimerRef.current);
+          noSpeechTimerRef.current = null;
         }
 
-        const trimmed = fullTranscript.trim();
-        setTranscript(trimmed);
-        latestTranscriptRef.current = trimmed;
+        const segments: string[] = [];
+        let hasFinal = false;
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const piece = String(result?.[0]?.transcript ?? '').trim();
+          if (piece) segments.push(piece);
+          if (result?.isFinal) hasFinal = true;
+        }
 
-        // Reset 1.5s silence timer
-        clearSilenceTimer();
-        if (trimmed.length > 0) {
+        const combined = segments.join(' ').replace(/\s+/g, ' ').trim();
+        setTranscript(combined);
+        latestTranscriptRef.current = combined;
+
+        if (silenceTimerRef.current) {
+          clearTimeout(silenceTimerRef.current);
+          silenceTimerRef.current = null;
+        }
+
+        if (combined.length > 0) {
+          const delay = hasFinal ? Math.min(silenceTimeoutMs, 650) : silenceTimeoutMs;
           silenceTimerRef.current = setTimeout(() => {
-            const final = latestTranscriptRef.current;
-            if (final.length > 0 && onAutoSubmit) {
-              setState('processing');
-              stopListening();
-              onAutoSubmit(final);
-            }
-          }, silenceTimeoutMs);
+            submitTranscript(latestTranscriptRef.current);
+          }, delay);
         }
       };
 
       recognition.onerror = (event: any) => {
-        console.error('[Victor Voice] Speech recognition error:', event.error);
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        clearAllTimers();
+        setIsSpeechDetected(false);
+        const code = String(event?.error ?? '');
+        if (code === 'aborted') {
+          setState('idle');
+          return;
+        }
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
           setError('permission_denied');
-        } else if (event.error === 'network') {
-          setError('network_error');
-        } else if (event.error !== 'no-speech') {
+        } else if (code === 'no-speech') {
+          setError('no_speech');
+        } else {
           setError('network_error');
         }
+        recognitionRef.current = null;
         setState('error');
-        clearSilenceTimer();
       };
 
       recognition.onend = () => {
-        clearSilenceTimer();
-        setState((current) => (current === 'listening' ? 'idle' : current));
+        clearAllTimers();
+        setIsSpeechDetected(false);
+        recognitionRef.current = null;
+        if (!submittedRef.current && latestTranscriptRef.current.trim()) {
+          submitTranscript(latestTranscriptRef.current);
+          return;
+        }
+        setState((current) => (current === 'listening' || current === 'requesting_permission' ? 'idle' : current));
       };
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (initErr) {
-      console.error('[Victor Voice] Failed to initialize recognition:', initErr);
+    } catch {
       setError('network_error');
       setState('error');
     }
-  }, [onAutoSubmit, silenceTimeoutMs, stopListening]);
+  }, [clearAllTimers, lang, maxListenMs, noSpeechTimeoutMs, silenceTimeoutMs, submitTranscript, teardownRecognition]);
 
   useEffect(() => {
     return () => {
-      clearSilenceTimer();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {}
-      }
+      teardownRecognition(true);
     };
-  }, []);
+  }, [teardownRecognition]);
 
   return {
     state,
     transcript,
+    isSpeechDetected,
     error,
+    metrics,
     isSupported,
     startListening,
     stopListening,
+    cancelListening,
+    markIdle,
   };
 }

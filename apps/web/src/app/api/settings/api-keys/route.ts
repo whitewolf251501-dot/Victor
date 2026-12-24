@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { encryptCredential } from '@victor/core';
 
 const KNOWN_PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini' },
@@ -87,7 +88,8 @@ export async function POST(request: NextRequest) {
       .eq('provider', provider)
       .maybeSingle();
 
-    const recordKey = api_key && api_key.trim().length > 0 ? api_key.trim() : existing?.api_key;
+    const rawKey = api_key && api_key.trim().length > 0 ? encryptCredential(api_key.trim()) : existing?.api_key;
+    const recordKey = rawKey ? encryptCredential(rawKey) : undefined;
     if (!recordKey) {
       return NextResponse.json({ error: 'API key is required' }, { status: 400 });
     }

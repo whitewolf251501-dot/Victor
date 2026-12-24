@@ -8,6 +8,7 @@ import { executeWebSearch } from './adapters/web-search.adapter';
 import { webFetchAdapter } from './adapters/web-fetch.adapter';
 import { emailDraftAdapter, emailSendAdapter, messageDraftAdapter } from './adapters/communication.adapter';
 import { createSandboxedFileAdapters } from './adapters/file-sandbox.adapter';
+import { decryptCredential } from '../vte/credential-cipher';
 
 const SANDBOX_ROOT = process.env.VICTOR_FILE_SANDBOX_ROOT || `${process.cwd()}/.victor-workspace`;
 
@@ -336,7 +337,23 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     version: '1.0.0',
     execute: async (params, context) => {
       const query = String(params.query || '');
-      const searchResult = await executeWebSearch(query, { timeoutMs: context?.timeoutMs });
+      let apiKey: string | undefined;
+      if (context?.supabase && context?.ownerId) {
+        try {
+          const { data } = await context.supabase
+            .from('user_api_settings')
+            .select('api_key')
+            .eq('owner_id', context.ownerId)
+            .eq('provider', 'brave')
+            .maybeSingle();
+          if (data?.api_key && typeof data.api_key === 'string') {
+            apiKey = decryptCredential(data.api_key).trim();
+          }
+        } catch {
+          // Fall back to process.env.BRAVE_SEARCH_API_KEY inside executeWebSearch
+        }
+      }
+      const searchResult = await executeWebSearch(query, { apiKey, timeoutMs: context?.timeoutMs });
       if (searchResult.error) {
         throw new Error(`Web search failed for query "${query}"`);
       }

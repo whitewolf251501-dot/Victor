@@ -15,6 +15,7 @@ export interface VictorStudioState {
   agents: AgentProfileSchema[];
   workflows: WorkflowTemplateSchema[];
   visualTheme: StudioVisualTheme;
+  uiSettings?: Record<string, unknown>;
   updatedAt: string;
 }
 
@@ -123,6 +124,10 @@ export function normalizeStudioState(
           ? incoming.visualTheme.showTelemetryStrip
           : base.visualTheme?.showTelemetryStrip ?? true,
     },
+    uiSettings:
+      incoming?.uiSettings && typeof incoming.uiSettings === 'object'
+        ? { ...(base.uiSettings ?? {}), ...incoming.uiSettings }
+        : base.uiSettings,
     updatedAt: new Date().toISOString(),
   };
 }

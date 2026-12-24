@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { victorData } from '@/lib/victor/services'
 import { dueStatus, formatDisplayStamp, todayIso } from '@/lib/victor/dates'
 import {
@@ -15,6 +15,14 @@ import {
 import { useOpenModule } from '../shell/navigation'
 import { Badge, Button, EmptyState, LoadingText, Panel, StatTile, StatusMessage } from '../ui/primitives'
 
+interface ProactiveSuggestion {
+  id: string
+  title: string
+  detail: string
+  priority?: 'low' | 'medium' | 'high'
+  category?: string
+}
+
 const RISK_TONE = { low: 'success', medium: 'warning', high: 'danger' } as const
 
 export function CommandOverview() {
@@ -25,6 +33,29 @@ export function CommandOverview() {
   const { data: conversations } = useConversations()
   const { data: delegation } = useDelegationEvents()
   const [actionError, setActionError] = useState<string | null>(null)
+  const [suggestions, setSuggestions] = useState<ProactiveSuggestion[]>([])
+  const [providerReady, setProviderReady] = useState<boolean | null>(null)
+  const [providerLabel, setProviderLabel] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      fetch('/api/victor/proactive', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/settings/active-provider', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([proactiveData, providerData]) => {
+      if (!active) return
+      if (Array.isArray(proactiveData?.suggestions)) {
+        setSuggestions(proactiveData.suggestions)
+      }
+      if (providerData) {
+        setProviderReady(Boolean(providerData.hasKey))
+        setProviderLabel(providerData.provider ? `${providerData.provider} · ${providerData.model ?? ''}` : null)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   if (!tasks || !schedule || !approvals || !conversations || !delegation) {
     return <LoadingText>Gathering your overview…</LoadingText>
@@ -58,6 +89,50 @@ export function CommandOverview() {
         <StatTile label="On schedule" value={schedule.length} hint="Items today" />
         <StatTile label="Open tasks" value={openTasks.length} hint={`${tasks.length - openTasks.length} completed`} />
       </div>
+
+      <Panel
+        title="Victor Proactive Briefing"
+        description={providerReady ? `Live intelligence active (${providerLabel})` : 'Proactive suggestions from your tasks, schedule, and system state.'}
+        action={
+          <div className="flex flex-wrap gap-2">
+            {providerReady === false && (
+              <Button variant="primary" onClick={() => openModule('integrations')}>
+                Connect AI Key
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => openModule('chat')}>
+              Ask Victor
+            </Button>
+          </div>
+        }
+      >
+        {providerReady === false && (
+          <div className="mb-4">
+            <StatusMessage tone="warning">
+              No active AI provider key is configured yet. Open Integrations to connect Groq, Gemini, or OpenAI.
+            </StatusMessage>
+          </div>
+        )}
+        {suggestions.length === 0 ? (
+          <EmptyState>All clear right now. Victor will surface overdue items, focus nudges, and daily digests here.</EmptyState>
+        ) : (
+          <ul className="divide-y divide-border">
+            {suggestions.slice(0, 4).map((item) => (
+              <li key={item.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-pretty">{item.title}</p>
+                  <p className="text-xs text-muted-foreground text-pretty">{item.detail}</p>
+                </div>
+                {item.priority && (
+                  <Badge tone={item.priority === 'high' ? 'danger' : item.priority === 'medium' ? 'warning' : 'cyan'}>
+                    {item.priority}
+                  </Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Panel title="Needs your attention" description="Victor does not act on these until you decide.">

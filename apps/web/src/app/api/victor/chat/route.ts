@@ -856,6 +856,9 @@ export async function POST(request: NextRequest) {
           const savedPrefs = user.user_metadata?.victor_preferences as
             | Partial<VictorPreferencesContract>
             | undefined;
+          const customSkills = (
+            user.user_metadata?.victor_studio as { uiSettings?: { customSkills?: any[] } } | undefined
+          )?.uiSettings?.customSkills;
 
           const assembled = await assembleIntelligenceContext({
             supabase,
@@ -869,6 +872,7 @@ export async function POST(request: NextRequest) {
             imageAttachment,
             promptConfig: savedPrefs?.personality,
             projectTag,
+            customSkills,
           });
           responseCitations = assembled.citations.length > 0 ? assembled.citations : undefined;
           workingMemoryState = assembled.workingMemory;

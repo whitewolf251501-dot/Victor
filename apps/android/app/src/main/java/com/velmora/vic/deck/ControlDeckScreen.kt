@@ -2,11 +2,15 @@ package com.velmora.vic.deck
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -38,7 +42,8 @@ import com.velmora.vic.ui.theme.VictorSurface
 fun ControlDeckScreen(
     onNavigateToChat: () -> Unit = {},
     onNavigateToMemories: () -> Unit = {},
-    onNavigateToSettings: () -> Unit = {}
+    onNavigateToSettings: () -> Unit = {},
+    onSessionExpired: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -46,6 +51,25 @@ fun ControlDeckScreen(
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isLandscape by remember { mutableStateOf(true) }
+    var filePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uris: Array<Uri>? = if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val clip = data?.clipData
+            when {
+                clip != null && clip.itemCount > 0 -> Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+                data?.data != null -> arrayOf(data.data!!)
+                else -> null
+            }
+        } else {
+            null
+        }
+        filePathCallback?.onReceiveValue(uris)
+        filePathCallback = null
+    }
 
     // Lock to landscape by default for optimal Control Deck cockpit experience
     DisposableEffect(Unit) {
@@ -66,13 +90,11 @@ fun ControlDeckScreen(
         }
     }
 
-    // Resolve effective Command Centre URL dynamically from VicConfig
-    var dashboardUrl by remember { mutableStateOf("${VicConfig.defaultWebApiUrl}/command") }
+    // Resolve effective Command Centre URL before creating/loading the WebView (single load)
+    var dashboardUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val effectiveBase = VicConfig.getEffectiveWebApiUrl(context).trimEnd('/')
-        val resolved = "$effectiveBase/command"
-        dashboardUrl = resolved
-        webViewRef?.loadUrl(resolved)
+        dashboardUrl = "$effectiveBase/command"
     }
 
     Box(
@@ -80,66 +102,118 @@ fun ControlDeckScreen(
             .fillMaxSize()
             .background(VictorBackground)
     ) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    setBackgroundColor(android.graphics.Color.parseColor("#070b12"))
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        val resolvedUrl = dashboardUrl
+        if (resolvedUrl != null) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(android.graphics.Color.parseColor("#070b12"))
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        allowFileAccess = true
-                        allowContentAccess = true
-                        loadWithOverviewMode = true
-                        useWideViewPort = true
-                        cacheMode = WebSettings.LOAD_DEFAULT
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        userAgentString = "$userAgentString VictorAndroidApp/1.0"
-                    }
-
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            isLoading = true
-                            loadError = null
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            allowFileAccess = true
+                            allowContentAccess = true
+                            loadWithOverviewMode = true
+                            useWideViewPort = true
+                            cacheMode = WebSettings.LOAD_DEFAULT
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            userAgentString = "$userAgentString VictorAndroidApp/1.0"
                         }
 
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            isLoading = false
+                        var handledLoginRedirect = false
+                        fun isLoginRedirect(url: String?): Boolean {
+                            val path = url?.let { runCatching { Uri.parse(it).path }.getOrNull() } ?: return false
+                            return path == "/login" || path.startsWith("/login/")
                         }
 
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                            error: WebResourceError?
-                        ) {
-                            if (request?.isForMainFrame == true) {
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowFileChooser(
+                                webView: WebView?,
+                                callback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                filePathCallback?.onReceiveValue(null)
+                                filePathCallback = callback
+                                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                    }
+                                }
+                                return try {
+                                    fileChooserLauncher.launch(Intent.createChooser(intent, "Select file"))
+                                    true
+                                } catch (_: Exception) {
+                                    filePathCallback?.onReceiveValue(null)
+                                    filePathCallback = null
+                                    false
+                                }
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val target = request?.url?.toString()
+                                if (request?.isForMainFrame == true && isLoginRedirect(target)) {
+                                    if (!handledLoginRedirect) {
+                                        handledLoginRedirect = true
+                                        isLoading = false
+                                        onSessionExpired()
+                                    }
+                                    return true
+                                }
+                                return false
+                            }
+
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                if (isLoginRedirect(url)) {
+                                    if (!handledLoginRedirect) {
+                                        handledLoginRedirect = true
+                                        view?.stopLoading()
+                                        isLoading = false
+                                        onSessionExpired()
+                                    }
+                                    return
+                                }
+                                isLoading = true
+                                loadError = null
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
-                                // Fallback to remote webApiUrl if localhost:3000 is unavailable
-                                val fallbackUrl = "${VicConfig.defaultWebApiUrl}/command"
-                                if (view?.url != fallbackUrl && fallbackUrl != dashboardUrl) {
-                                    view?.loadUrl(fallbackUrl)
-                                } else {
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    isLoading = false
                                     loadError = error?.description?.toString() ?: "Connection failed"
                                 }
                             }
                         }
-                    }
 
-                    loadUrl(dashboardUrl)
-                    webViewRef = this
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+                        loadUrl(resolvedUrl)
+                        webViewRef = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Loading Indicator
         if (isLoading) {
@@ -196,7 +270,9 @@ fun ControlDeckScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = {
-                            webViewRef?.loadUrl(dashboardUrl)
+                            loadError = null
+                            isLoading = true
+                            dashboardUrl?.let { webViewRef?.loadUrl(it) }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = VictorCyan)
                     ) {

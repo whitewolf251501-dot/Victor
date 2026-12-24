@@ -7,12 +7,12 @@ import { WORKSPACES } from '@/lib/victor/modules'
 import { radialPoints } from '@/lib/victor/radial-layout'
 import type { ModuleId, WorkspaceId } from '@/lib/victor/types'
 import { cn } from '@/lib/utils'
+import { useMediaQuery } from './use-media-query'
 
-/** Integrated orbit for landscape and desktop widths; the launcher covers everything else. */
+/** Integrated landscape / desktop layout places the half-dock on the left edge; portrait docks at bottom. */
 export const ORBIT_QUERY = '(min-width: 720px) and (orientation: landscape)'
 
 const ORBIT_RADIUS = 38
-const ROTATION_EASE = 'transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 interface OrbitProps {
   workspace: WorkspaceId
@@ -22,15 +22,28 @@ interface OrbitProps {
   onHub: () => void
 }
 
+interface OrbitRingProps extends OrbitProps {
+  compact?: boolean
+  roam?: boolean
+}
+
 /**
- * The orbit rotates so the selected module always sits at twelve o'clock.
- * Each node counter-rotates so its icon and label stay upright.
+ * Continuous living orbit: module circle buttons roam smoothly along the ring while
+ * counter-rotating so icons and labels remain upright.
  */
-function OrbitRing({ workspace, modules, activeId, onSelect, onHub }: OrbitProps) {
+function OrbitRing({
+  workspace,
+  modules,
+  activeId,
+  onSelect,
+  onHub,
+  compact = false,
+  roam = true,
+}: OrbitRingProps) {
   const points = radialPoints(modules.length, ORBIT_RADIUS)
   const activeIndex = Math.max(0, modules.findIndex((module) => module.id === activeId))
-  const rotation = 270 - points[activeIndex].angle
   const activeModule = modules[activeIndex]
+  const ActiveIcon = activeModule.icon
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-module]'))
@@ -51,15 +64,24 @@ function OrbitRing({ workspace, modules, activeId, onSelect, onHub }: OrbitProps
   }
 
   return (
-    <div className="relative aspect-square w-full">
-      <div aria-hidden="true" className="absolute inset-[10%] rounded-full border border-border" />
-      <div aria-hidden="true" className="absolute inset-[24%] rounded-full border border-primary/15 bg-primary/[0.03]" />
+    <div className={cn('relative aspect-square w-full select-none', !compact && 'victor-orbit-pause-hover')}>
       <div
-        role="group"
-        aria-label={`${WORKSPACES[workspace].label} modules`}
-        onKeyDown={moveFocus}
-        className={cn('absolute inset-0', ROTATION_EASE)}
-        style={{ transform: `rotate(${rotation}deg)` }}
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-[10%] rounded-full border',
+          compact ? 'border-primary/35 bg-surface/65 backdrop-blur-md' : 'border-primary/25 bg-surface/35',
+        )}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-[24%] rounded-full border border-dashed border-primary/20 bg-primary/[0.04]"
+      />
+
+      <div
+        role={compact ? undefined : 'group'}
+        aria-label={compact ? undefined : `${WORKSPACES[workspace].label} modules`}
+        onKeyDown={compact ? undefined : moveFocus}
+        className={cn('absolute inset-0', roam && 'victor-orbit-roam')}
       >
         {modules.map((module, index) => {
           const point = points[index]
@@ -71,46 +93,76 @@ function OrbitRing({ workspace, modules, activeId, onSelect, onHub }: OrbitProps
               className="absolute"
               style={{ left: `${point.x}%`, top: `${point.y}%`, transform: 'translate(-50%, -50%)' }}
             >
-              <div className={cn('group relative', ROTATION_EASE)} style={{ transform: `rotate(${-rotation}deg)` }}>
-                <button
-                  type="button"
-                  data-module={module.id}
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={module.label}
-                  title={module.title}
-                  onClick={() => onSelect(module.id)}
-                  className={cn(
-                    'grid size-11 place-items-center rounded-full border transition-[background-color,box-shadow,color,transform,border-color] duration-300',
-                    active
-                      ? 'scale-110 border-primary bg-primary text-primary-foreground shadow-[0_0_28px_-6px_var(--primary)]'
-                      : 'border-border bg-surface text-muted-foreground hover:border-primary/50 hover:text-foreground',
-                  )}
-                >
-                  <Icon aria-hidden="true" className="size-[18px]" />
-                </button>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'pointer-events-none absolute left-1/2 top-full mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-elevated px-2 py-0.5 text-xs text-foreground transition-opacity duration-200',
-                    active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
-                  )}
-                >
-                  {module.label}
-                </span>
+              <div className={cn('group relative', roam && 'victor-orbit-roam-counter')}>
+                {compact ? (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'grid size-7 place-items-center rounded-full border transition-colors',
+                      active
+                        ? 'scale-110 border-primary bg-primary text-primary-foreground shadow-[0_0_16px_-2px_var(--primary)]'
+                        : 'border-primary/30 bg-surface-2/90 text-muted-foreground',
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      data-module={module.id}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={module.label}
+                      title={module.title}
+                      onClick={() => onSelect(module.id)}
+                      className={cn(
+                        'grid size-11 place-items-center rounded-full border transition-[background-color,box-shadow,color,transform,border-color] duration-300',
+                        active
+                          ? 'scale-110 border-primary bg-primary text-primary-foreground shadow-[0_0_28px_-4px_var(--primary)]'
+                          : 'border-border bg-surface/95 text-muted-foreground hover:scale-110 hover:border-primary/70 hover:text-foreground',
+                      )}
+                    >
+                      <Icon aria-hidden="true" className="size-[18px]" />
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'pointer-events-none absolute left-1/2 top-full mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-elevated/95 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm transition-opacity duration-200',
+                        active ? 'border-primary/40 opacity-100' : 'opacity-85 group-hover:opacity-100 group-focus-within:opacity-100',
+                      )}
+                    >
+                      {module.label}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           )
         })}
       </div>
-      <button
-        type="button"
-        onClick={onHub}
-        aria-label={`Victor Core, currently ${activeModule.label}. Return to ${WORKSPACES[workspace].label} overview`}
-        className="absolute left-1/2 top-1/2 flex size-[34%] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-full border border-primary/40 bg-elevated/90 p-2 text-center shadow-[0_0_40px_-12px_var(--primary)] transition-colors hover:border-primary"
-      >
-        <span className="text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-primary">Victor Core</span>
-        <span className="text-xs leading-tight font-semibold text-balance">{activeModule.label}</span>
-      </button>
+
+      {compact ? (
+        <div
+          aria-hidden="true"
+          className="absolute left-1/2 top-1/2 flex size-[36%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-primary/50 bg-elevated/95 shadow-[0_0_24px_-6px_var(--primary)]"
+        >
+          <ActiveIcon className="size-4 text-primary" />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onHub}
+          aria-label={`Victor Core, currently ${activeModule.label}. Return to ${WORKSPACES[workspace].label} overview`}
+          className="absolute left-1/2 top-1/2 flex size-[32%] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-0.5 rounded-full border border-primary/45 bg-elevated/95 p-2 text-center shadow-[0_0_40px_-10px_var(--primary)] transition-colors hover:border-primary"
+        >
+          <span className="text-[0.55rem] font-semibold uppercase leading-none tracking-[0.18em] text-primary">
+            Victor
+          </span>
+          <span className="line-clamp-1 max-w-full text-xs font-semibold leading-tight text-foreground">
+            {activeModule.label}
+          </span>
+        </button>
+      )}
     </div>
   )
 }
@@ -128,13 +180,18 @@ export function OrbitNav(props: OrbitProps) {
   )
 }
 
-export function RadialLauncher(props: OrbitProps) {
+/**
+ * Always-active, half-docked living radial:
+ * - Collapsed: sits half-tucked at the edge (left in landscape, bottom in portrait) with slowly roaming circles.
+ * - Expanded: opens into a full 360° roaming orbit; tapping any module navigates and collapses back to half.
+ */
+export function RadialDock(props: OrbitProps) {
   const { workspace, modules, activeId, onSelect, onHub } = props
   const [open, setOpen] = useState(false)
+  const isLandscape = useMediaQuery(ORBIT_QUERY)
   const panelRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const activeModule = modules.find((module) => module.id === activeId) ?? modules[0]
-  const ActiveIcon = activeModule.icon
 
   useEffect(() => {
     if (!open) return
@@ -155,52 +212,72 @@ export function RadialLauncher(props: OrbitProps) {
 
   return (
     <>
-      {open && (
-        <div aria-hidden="true" onClick={close} className="fixed inset-0 z-40 bg-background/75 backdrop-blur-sm" />
-      )}
-      {open && (
-        <div
-          id="victor-launcher"
-          ref={panelRef}
-          className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4"
-        >
-          <div className="w-[min(20rem,82vw)]">
-            <OrbitRing
-              workspace={workspace}
-              modules={modules}
-              activeId={activeId}
-              onSelect={(id) => {
-                setOpen(false)
-                onSelect(id)
-                triggerRef.current?.focus()
-              }}
-              onHub={() => {
-                setOpen(false)
-                onHub()
-                triggerRef.current?.focus()
-              }}
-            />
-          </div>
-        </div>
-      )}
-      <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+      {!open && (
         <button
           ref={triggerRef}
           type="button"
-          aria-expanded={open}
-          aria-controls="victor-launcher"
-          onClick={() => setOpen((current) => !current)}
-          className="glass-panel flex min-h-14 max-w-full items-center gap-3 rounded-full py-2 pl-2 pr-5 shadow-[0_18px_40px_-16px_rgb(0_0_0/0.8)]"
+          aria-expanded={false}
+          aria-controls="victor-radial-dock"
+          aria-label={`Open Victor radial navigation. Current module: ${activeModule.label}`}
+          onClick={() => setOpen(true)}
+          className={cn(
+            'fixed z-40 rounded-full p-0 outline-none transition-transform duration-300 hover:scale-105 focus-visible:ring-2 focus-visible:ring-primary',
+            isLandscape
+              ? 'left-0 top-1/2 size-40 -translate-x-1/2 -translate-y-1/2'
+              : 'bottom-0 left-1/2 size-40 -translate-x-1/2 translate-y-1/2',
+          )}
         >
-          <span className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground">
-            <ActiveIcon aria-hidden="true" className="size-5" />
-          </span>
-          <span className="flex min-w-0 flex-col items-start text-left">
-            <span className="text-[0.6rem] font-semibold uppercase tracking-[0.2em] text-primary">Victor Core</span>
-            <span className="truncate text-sm font-medium">{open ? 'Close navigation' : activeModule.label}</span>
-          </span>
+          <OrbitRing {...props} compact roam />
         </button>
-      </div>
+      )}
+
+      {open && (
+        <div
+          aria-hidden="true"
+          onClick={close}
+          className="fixed inset-0 z-40 bg-background/75 backdrop-blur-md transition-opacity"
+        />
+      )}
+
+      {open && (
+        <div
+          id="victor-radial-dock"
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${WORKSPACES[workspace].label} radial navigation`}
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <div className="pointer-events-auto flex flex-col items-center gap-3">
+            <div className="w-[min(21rem,min(84vw,76dvh))]">
+              <OrbitRing
+                workspace={workspace}
+                modules={modules}
+                activeId={activeId}
+                onSelect={(id) => {
+                  setOpen(false)
+                  onSelect(id)
+                  triggerRef.current?.focus()
+                }}
+                onHub={() => {
+                  setOpen(false)
+                  onHub()
+                  triggerRef.current?.focus()
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={close}
+              className="rounded-full border border-border bg-surface/90 px-3.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              Minimize Orbit
+            </button>
+          </div>
+        </div>
+      )}
     </>
   )
 }
+
+export const RadialLauncher = RadialDock

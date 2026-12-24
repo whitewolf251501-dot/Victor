@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, SAMPLE_INTEGRATIONS } from '../sample-data'
+import { DEFAULT_SETTINGS } from '../sample-data'
 import { formatStamp, todayIso } from '../dates'
 import type {
   Agent,
@@ -656,7 +656,10 @@ export const liveData: VictorDataService = {
   },
 
   async listIntegrations(): Promise<Integration[]> {
-    const data = await apiJson<{ providers?: any[] }>('/api/settings/api-keys')
+    const [data, toolsData] = await Promise.all([
+      apiJson<{ providers?: any[] }>('/api/settings/api-keys'),
+      fetchTools().catch(() => null),
+    ])
     const providerIntegrations: Integration[] = (data.providers ?? []).map((p) => ({
       id: `provider-${p.provider_id}`,
       name: String(p.name || p.provider_id),
@@ -666,7 +669,20 @@ export const liveData: VictorDataService = {
         : 'API key not configured in /settings',
       state: p.is_configured ? 'connected' : 'not_connected',
     }))
-    return [...providerIntegrations, ...SAMPLE_INTEGRATIONS]
+
+    const emailHealth = toolsData?.registryHealth?.['vic.email.send']
+    const emailConnected = emailHealth?.status === 'healthy'
+    const emailIntegration: Integration = {
+      id: 'service-email-send',
+      name: 'Email Delivery (Resend / Webhook)',
+      category: 'communication',
+      description: emailConnected
+        ? 'Outbound email configured via RESEND_API_KEY or EMAIL_WEBHOOK_URL (L3 approval required).'
+        : String(emailHealth?.reason || 'Configure RESEND_API_KEY or EMAIL_WEBHOOK_URL on the server.'),
+      state: emailConnected ? 'connected' : 'not_connected',
+    }
+
+    return [...providerIntegrations, emailIntegration]
   },
 
   async listSecurityEvents(): Promise<SecurityEvent[]> {
@@ -698,6 +714,7 @@ export const liveData: VictorDataService = {
       fetchStudio().catch(() => null),
     ])
     const local = readLocalSettings()
+    const serverUi = (studioRes?.uiSettings ?? {}) as Partial<VictorSettings>
     const prefs = (prefsRes as any)?.preferences
     const personality = prefs?.personality
     const toneMap: Record<string, VictorSettings['identity']['tone']> = {
@@ -710,24 +727,27 @@ export const liveData: VictorDataService = {
     return {
       ...structuredClone(DEFAULT_SETTINGS),
       ...local,
+      ...serverUi,
       identity: {
         ...DEFAULT_SETTINGS.identity,
         ...local.identity,
-        tone: toneMap[personality?.tonePreset] ?? local.identity?.tone ?? DEFAULT_SETTINGS.identity.tone,
+        ...serverUi.identity,
+        tone: toneMap[personality?.tonePreset] ?? serverUi.identity?.tone ?? local.identity?.tone ?? DEFAULT_SETTINGS.identity.tone,
         responseLength:
           personality?.conciseResponses === true
             ? 'short'
-            : local.identity?.responseLength ?? DEFAULT_SETTINGS.identity.responseLength,
-        instructions: personality?.customInstructions ?? local.identity?.instructions ?? '',
+            : serverUi.identity?.responseLength ?? local.identity?.responseLength ?? DEFAULT_SETTINGS.identity.responseLength,
+        instructions: personality?.customInstructions ?? serverUi.identity?.instructions ?? local.identity?.instructions ?? '',
       },
       preferences: {
         ...DEFAULT_SETTINGS.preferences,
         ...local.preferences,
-        mode: prefs?.experienceMode === 'advanced' ? 'advanced' : local.preferences?.mode ?? 'simple',
+        ...serverUi.preferences,
+        mode: prefs?.experienceMode === 'advanced' ? 'advanced' : serverUi.preferences?.mode ?? local.preferences?.mode ?? 'simple',
         density:
           studioRes?.visualTheme?.hudDensity === 'compact'
             ? 'compact'
-            : local.preferences?.density ?? 'comfortable',
+            : serverUi.preferences?.density ?? local.preferences?.density ?? 'comfortable',
       },
     }
   },
@@ -736,36 +756,51 @@ export const liveData: VictorDataService = {
     const local = readLocalSettings()
     writeLocalSettings({ ...local, [section]: value })
 
+    const studioPayload: Record<string, unknown> = {
+      uiSettings: { [section]: value },
+    }
+    if (section === 'preferences') {
+      const prefVal = value as VictorSettings['preferences']
+      studioPayload.visualTheme = { hudDensity: prefVal.density }
+    }
+
+    const syncCalls: Promise<unknown>[] = [
+      apiJson('/api/victor/studio', {
+        method: 'POST',
+        body: JSON.stringify(studioPayload),
+      }),
+    ]
+
     if (section === 'identity') {
       const idVal = value as VictorSettings['identity']
-      await apiJson('/api/settings/preferences', {
-        method: 'POST',
-        body: JSON.stringify({
-          personality: {
-            tonePreset: idVal.tone === 'direct' ? 'tactical' : idVal.tone,
-            conciseResponses: idVal.responseLength === 'short',
-            customInstructions: idVal.instructions,
-          },
-        }),
-      })
+      syncCalls.push(
+        apiJson('/api/settings/preferences', {
+          method: 'POST',
+          body: JSON.stringify({
+            personality: {
+              tonePreset: idVal.tone === 'direct' ? 'tactical' : idVal.tone,
+              conciseResponses: idVal.responseLength === 'short',
+              customInstructions: idVal.instructions,
+            },
+          }),
+        })
+      )
     } else if (section === 'preferences') {
       const prefVal = value as VictorSettings['preferences']
-      await Promise.all([
+      syncCalls.push(
         apiJson('/api/settings/preferences', {
           method: 'POST',
           body: JSON.stringify({
             experienceMode: prefVal.mode,
           }),
-        }),
-        apiJson('/api/victor/studio', {
-          method: 'POST',
-          body: JSON.stringify({
-            visualTheme: {
-              hudDensity: prefVal.density,
-            },
-          }),
-        }),
-      ])
+        })
+      )
+    }
+
+    const results = await Promise.all(syncCalls)
+    const studioResult = results[0] as { studio?: any } | undefined
+    if (studioResult?.studio) {
+      cachedStudio = studioResult.studio
     }
   },
 }

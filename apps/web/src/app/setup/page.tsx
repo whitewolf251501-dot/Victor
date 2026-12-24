@@ -14,6 +14,8 @@ const MIGRATION_FILES = [
   '20261101000006_conversation_context_hardening.sql',
   '20261101000007_planning_orchestration_hardening.sql',
   '20261119000001_user_api_settings.sql',
+  '20261201000001_embedding_vectors.sql',
+  '20261208000001_productivity_mvp.sql',
 ];
 
 export default function SetupWizardPage() {

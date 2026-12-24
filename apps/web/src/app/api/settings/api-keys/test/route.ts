@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { decryptCredential, SecretSanitizer } from '@victor/core';
 
 export async function POST(request: NextRequest) {
   const startTime = Date.now();
@@ -20,26 +21,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Provider is required' }, { status: 400 });
     }
 
-    // If key not provided in body, load from DB
-    if (!apiKey) {
-      const { data: setting } = await supabase
-        .from('user_api_settings')
-        .select('api_key, base_url, model_override')
-        .eq('owner_id', user.id)
-        .eq('provider', provider)
-        .maybeSingle();
+    // Load existing DB settings so Test works with saved key, base_url, or model_override
+    const { data: setting } = await supabase
+      .from('user_api_settings')
+      .select('api_key, base_url, model_override')
+      .eq('owner_id', user.id)
+      .eq('provider', provider)
+      .maybeSingle();
 
+    if (!apiKey) {
       if (!setting?.api_key) {
         return NextResponse.json(
           { success: false, error: 'No API key provided or configured.' },
           { status: 400 }
         );
       }
-      apiKey = setting.api_key;
+      apiKey = decryptCredential(setting.api_key);
     }
 
+    const effectiveBaseUrl = (base_url ?? setting?.base_url ?? '').trim();
+    const effectiveModel = (model_override ?? setting?.model_override ?? '').trim();
+
     const resolvedBaseUrl =
-      base_url ||
+      effectiveBaseUrl ||
       (provider === 'groq'
         ? 'https://api.groq.com/openai/v1'
         : provider === 'together'
@@ -49,7 +53,7 @@ export async function POST(request: NextRequest) {
         : 'https://api.openai.com/v1');
 
     if (provider === 'gemini') {
-      const model = model_override || 'gemini-3.5-flash';
+      const model = effectiveModel || 'gemini-3.5-flash-lite';
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -61,7 +65,7 @@ export async function POST(request: NextRequest) {
 
       const latency_ms = Date.now() - startTime;
       if (!res.ok) {
-        const errText = await res.text();
+        const errText = SecretSanitizer.sanitizeString(await res.text());
         return NextResponse.json({
           success: false,
           latency_ms,
@@ -105,15 +109,16 @@ export async function POST(request: NextRequest) {
     } else {
       // OpenAI-compatible
       const model =
-        model_override ||
+        effectiveModel ||
         (provider === 'groq'
-          ? 'openai/gpt-oss-120b'
+          ? 'llama-3.3-70b-versatile'
           : provider === 'together'
           ? 'meta-llama/Llama-3-70b-chat-hf'
           : provider === 'mistral'
           ? 'mistral-small-latest'
           : 'gpt-4o-mini');
-      const endpoint = `${resolvedBaseUrl.replace(/\/+$/, '')}/chat/completions`;
+      const cleanBaseUrl = resolvedBaseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+      const endpoint = `${cleanBaseUrl}/chat/completions`;
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -131,10 +136,27 @@ export async function POST(request: NextRequest) {
       const latency_ms = Date.now() - startTime;
       if (!res.ok) {
         const errText = await res.text();
+        let availableHint = '';
+        if (res.status === 404) {
+          try {
+            const modelsRes = await fetch(`${cleanBaseUrl}/models`, {
+              headers: { Authorization: `Bearer ${apiKey}` },
+            });
+            if (modelsRes.ok) {
+              const modelsJson = (await modelsRes.json()) as { data?: { id?: string }[] };
+              const ids = (modelsJson.data ?? []).map((m) => m.id).filter(Boolean).slice(0, 8);
+              if (ids.length > 0) {
+                availableHint = ` Available models on this key: ${ids.join(', ')}`;
+              }
+            }
+          } catch {
+            // ignore model listing fallback errors
+          }
+        }
         return NextResponse.json({
           success: false,
           latency_ms,
-          error: `${provider} API error (${res.status}): ${errText}`,
+          error: `${provider} API error (${res.status}) for model "${model}": ${errText}${availableHint}`,
         });
       }
 
