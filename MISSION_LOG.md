@@ -63,3 +63,5 @@
 - **Supabase Live Check:** `profiles`, `memories`, `knowledge_documents`, `devices` (`HTTP 200`); `productivity_items` (`HTTP 404` — `20261208000001_productivity_mvp.sql` pending).
 - **Vercel (`https://web-kappa-three-yxcipefm7j.vercel.app`):** `/login` (`200`), `/api/auth/owner/status` (`200`), `/api/victor/gateway` (`401`). Redeploy **BLOCKED** (requires `team_JnDsls4Vy1GxMM27EhQZ1BYq` Vercel auth).
 - **Android APK (`89o7dmivnjqwmzf6`):** `assembleDebug` + `testDebugUnitTest` (`BUILD SUCCESSFUL`), `adb install -r` (`Success`, data preserved), Cold launch `2044ms`, Hot resume `784ms`, `0` crashes.
+
+- **2026-12-24 (Perf & E2E):** Fixed post-response full-UI loading flash in `use-victor-data.ts` (stale-while-revalidate) and `chat.tsx` (non-blocking background refresh); re-verified `npm run type-check`, `npm run lint`, `npm test` (**225/225**), `npm run build` (`5/5`), and Playwright `next start` E2E (`load=3140ms`, `0` page errors).

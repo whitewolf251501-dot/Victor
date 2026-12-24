@@ -317,9 +317,15 @@ export function CommandChat() {
           model: resolvedModel,
         })
 
-        await refresh(messagesKey(activeId), KEYS.conversations, KEYS.knowledge)
-        setPendingMessages([])
         setPipelineStage(null)
+        setSending(false)
+        // Revalidate in background without blocking the UI; only refresh knowledge if a file was imported
+        const keysToRefresh = currentAttachments.some((a) => !a.imageBase64)
+          ? [messagesKey(activeId), KEYS.conversations, KEYS.knowledge]
+          : [messagesKey(activeId), KEYS.conversations]
+        void refresh(...keysToRefresh).finally(() => {
+          setPendingMessages([])
+        })
       } catch (err: unknown) {
         setPendingMessages([])
         if (explicitText === undefined) {

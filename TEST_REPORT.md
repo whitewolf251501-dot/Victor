@@ -44,3 +44,8 @@ Last Updated: 2026-12-24
 - **Monorepo Build:** `npm run build` (`@victor/shared`, `@victor/core`, `@victor/desktop`, `@victor/windows-agent`, `@victor/web`) -> **5/5 packages PASS**.
 - **Android APK & Physical Device (`89o7dmivnjqwmzf6`):** `.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon` -> **BUILD SUCCESSFUL in 2m 44s**; `adb -s 89o7dmivnjqwmzf6 install -r` -> **Success** (app data preserved); Cold launch `2044ms` (`Status: ok`), Hot foreground resume `784ms` (`Status: ok`), `0` `AndroidRuntime:E` crashes.
 - **Vercel Production Deploy:** **BLOCKED** — `D:\Victor\.vercel\project.json` belongs to `team_JnDsls4Vy1GxMM27EhQZ1BYq`, while local Vercel CLI is authenticated as `yugantargrowth-cmyk`.
+
+
+## 2026-12-24 — Performance Optimization & Production E2E (`use-victor-data.ts`, `chat.tsx`)
+- **Bottleneck Fixed:** `mutate()` in `apps/web/src/lib/victor/use-victor-data.ts` previously deleted the cache entry (`cache.delete(key)`), forcing `isLoading = true` across messages, conversations, and knowledge after every response while `chat.tsx` awaited `refresh(messagesKey(activeId), KEYS.conversations, KEYS.knowledge)` before clearing `sending` / `pipelineStage`. Converted `mutate()` to stale-while-revalidate and moved background refresh in `chat.tsx` after `setSending(false)` / `setPipelineStage(null)` (refreshing `KEYS.knowledge` only on file import).
+- **Verification:** `npm run type-check` (4/4), `npm run lint` (0 errors), `npm test` (**225/225**), `npm run build` (5/5), and Playwright against `next start -p 3006` (`load=3140ms`, `/api/auth/owner/status` `200`, protected routes `401`, `0` page errors).

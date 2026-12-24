@@ -9,6 +9,7 @@ interface CacheEntry<T> {
   data?: T
   error?: unknown
   promise?: Promise<T>
+  stale?: boolean
 }
 
 const cache = new Map<string, CacheEntry<unknown>>()
@@ -21,7 +22,13 @@ function notify(key: string) {
 }
 
 export async function mutate(key: string): Promise<void> {
-  cache.delete(key)
+  const existing = cache.get(key)
+  if (existing && existing.data !== undefined) {
+    // Keep existing data visible (stale-while-revalidate) instead of wiping cache and flashing loading states
+    cache.set(key, { data: existing.data, stale: true })
+  } else {
+    cache.delete(key)
+  }
   notify(key)
 }
 
@@ -60,7 +67,7 @@ function useVictorQuery<T>(key: string | null, fetcher: () => Promise<T>) {
     const onUpdate = () => {
       setTick((t) => t + 1)
       const current = cache.get(key)
-      if (!current || (!current.data && !current.error && !current.promise)) {
+      if (!current || current.stale || (!current.data && !current.error && !current.promise)) {
         void load(key).catch(() => {})
       }
     }
