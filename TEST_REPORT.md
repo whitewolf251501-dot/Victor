@@ -49,3 +49,10 @@ Last Updated: 2026-12-24
 ## 2026-12-24 — Performance Optimization & Production E2E (`use-victor-data.ts`, `chat.tsx`)
 - **Bottleneck Fixed:** `mutate()` in `apps/web/src/lib/victor/use-victor-data.ts` previously deleted the cache entry (`cache.delete(key)`), forcing `isLoading = true` across messages, conversations, and knowledge after every response while `chat.tsx` awaited `refresh(messagesKey(activeId), KEYS.conversations, KEYS.knowledge)` before clearing `sending` / `pipelineStage`. Converted `mutate()` to stale-while-revalidate and moved background refresh in `chat.tsx` after `setSending(false)` / `setPipelineStage(null)` (refreshing `KEYS.knowledge` only on file import).
 - **Verification:** `npm run type-check` (4/4), `npm run lint` (0 errors), `npm test` (**225/225**), `npm run build` (5/5), and Playwright against `next start -p 3006` (`load=3140ms`, `/api/auth/owner/status` `200`, protected routes `401`, `0` page errors).
+
+
+## 2026-12-24 (Addendum) — Manual-Only Mic, UNPDF/SKILL.md Engine & Live Supabase RAG E2E
+- **Manual-Only Voice Control (`5748e5f`):** Removed auto-restarting `2-Way` mic loops from `VoiceSessionCoordinator.kt`, Android `ChatScreen.kt`, and PWA `chat.tsx`; microphone capture starts strictly via explicit user tap and stops after processing.
+- **Personality & Skills (`5748e5f`):** Separated proactive initiative from permissions in `packages/core/src/personality.ts`; added `skills/unpdf/SKILL.md` plus `docx-reader`, `xlsx-analyzer`, `csv-analyzer`, `web-research`, `email-composer`, `task-manager` `SKILL.md` files and `skill-parser.ts` wired into `/api/victor/import`.
+- **Live Supabase RAG E2E (`seaicpwexrhauggyvsjl`):** Ingested synthetic PDF, DOCX, TXT, and CSV documents; verified retrieval (`hasFact: true` for PDF & CSV), cross-user isolation (`0` leakage), re-index (`72 degrees` updated, `68 degrees` cleared), and post-delete cleanup (`0` stale chunks).
+- **Android APK (`89o7dmivnjqwmzf6`):** `.\gradlew.bat testDebugUnitTest assembleDebug` (`BUILD SUCCESSFUL in 2m 24s`), `adb install -r` (`Success`, data preserved), Cold launch `1614ms` (`0` crashes).

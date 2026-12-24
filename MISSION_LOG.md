@@ -65,3 +65,4 @@
 - **Android APK (`89o7dmivnjqwmzf6`):** `assembleDebug` + `testDebugUnitTest` (`BUILD SUCCESSFUL`), `adb install -r` (`Success`, data preserved), Cold launch `2044ms`, Hot resume `784ms`, `0` crashes.
 
 - **2026-12-24 (Perf & E2E):** Fixed post-response full-UI loading flash in `use-victor-data.ts` (stale-while-revalidate) and `chat.tsx` (non-blocking background refresh); re-verified `npm run type-check`, `npm run lint`, `npm test` (**225/225**), `npm run build` (`5/5`), and Playwright `next start` E2E (`load=3140ms`, `0` page errors).
+- **2026-12-24 (Addendum `5748e5f`):** Enforced manual-only mic in Android & PWA, added `SKILL.md` parser + `unpdf` & 6 reusable skills, verified live Supabase RAG E2E (PDF/DOCX/TXT/CSV ingest, retrieval, isolation, reindex, delete), and installed updated APK on `89o7dmivnjqwmzf6` (`1614ms` launch, `0` crashes).
