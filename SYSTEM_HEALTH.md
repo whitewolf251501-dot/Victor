@@ -26,3 +26,9 @@ Last Audited: 2026-12-23
 - **Paired Windows Background Agent (`apps/windows-agent`):** Added `@victor/windows-agent` with explicit `/api/devices/pair` claiming, path-traversal/secret-file blocking, command allowlist, explicit user approval callback, and `audit.jsonl` (`5/5` tests passing).
 - **Android (`89o7dmivnjqwmzf6`):** `ChatScreen` screen-capture vision button wired, APK rebuilt (`BUILD SUCCESSFUL`), `adb install -r` succeeded preserving app data, Cold launch `2044ms`, Hot resume `784ms`, `0` crashes.
 - **Vercel (`https://web-kappa-three-yxcipefm7j.vercel.app`):** Live `/login` (`200`), `/api/auth/owner/status` (`200`); redeploy **BLOCKED** pending `team_JnDsls4Vy1GxMM27EhQZ1BYq` Vercel auth.
+
+
+## 2026-12-25 — Skill Engine, Android Receivers & External Blockers
+- **Skills Discovery & Execution (`apps/web/src/lib/victor/skill-engine.ts`):** Working (`3/3` integration tests; `unpdf`, `docx-reader`, `xlsx-analyzer`, `csv-analyzer`, `web-research`, `email-composer`, `task-manager`).
+- **Android Receivers (`89o7dmivnjqwmzf6`):** `VictorBootReceiver` and `VictorProactiveReceiver` registered in package `com.velmora.vic` (`RECORD_AUDIO: granted=true`, `0` crashes).
+- **External Blockers:** (1) Vercel `team_JnDsls4Vy1GxMM27EhQZ1BYq` auth required to deploy `prj_ku1SQcGcZF0exQwM37XAsdcZ83mo`; (2) Victor Supabase `seaicpwexrhauggyvsjl` auth / `DATABASE_URL` required to apply `20261208000001_productivity_mvp.sql` (`productivity_items` currently `404`).

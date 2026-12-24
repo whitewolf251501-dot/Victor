@@ -3,9 +3,9 @@ import { createClient } from '@/lib/supabase/server'
 import { KnowledgeIngestor, parseUploadedDocument } from '@victor/core'
 import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core'
 import { DEFAULT_STUDIO_STATE, normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config'
-import { extractText } from 'unpdf'
-import { extractDocText, extractDocxText, extractPdfFirstJpegBase64, extractPdfText, extractXlsxText, extractZipEntries } from '@/lib/victor/zip-bundle'
+import { extractPdfFirstJpegBase64, extractZipEntries } from '@/lib/victor/zip-bundle'
 import { parseSkillMarkdown } from '@/lib/victor/skill-parser'
+import { executeRegisteredSkill } from '@/lib/victor/skill-engine'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,41 +57,45 @@ function classifyBundlePath(
   return 'knowledge'
 }
 
-async function extractDocumentText(filename: string, mimeType: string | undefined, bytes: Uint8Array): Promise<{
+async function extractDocumentText(
+  filename: string,
+  mimeType: string | undefined,
+  bytes: Uint8Array,
+  customSkills: any[] = [],
+): Promise<{
   title: string
   content: string
   mimeType: string
+  executedSkill?: string
 }> {
   const ext = filename.includes('.') ? filename.split('.').pop()!.toLowerCase() : ''
   const cleanTitle = filename.split('/').pop()?.replace(/\.[^/.]+$/, '').trim() || filename
 
-  if (ext === 'docx') {
-    const content = extractDocxText(bytes)
-    if (!content) throw new Error('No readable text found in .docx file.')
-    return { title: cleanTitle, content, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
+  const skillByExt: Record<string, string> = {
+    pdf: 'unpdf',
+    docx: 'docx-reader',
+    doc: 'docx-reader',
+    xlsx: 'xlsx-analyzer',
+    csv: 'csv-analyzer',
   }
-  if (ext === 'doc') {
-    const content = extractDocText(bytes)
-    if (!content) throw new Error('No readable text found in .doc file.')
-    return { title: cleanTitle, content, mimeType: 'application/msword' }
-  }
-  if (ext === 'xlsx') {
-    const content = extractXlsxText(bytes)
-    if (!content) throw new Error('No readable cells found in .xlsx file.')
-    return { title: cleanTitle, content, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
-  }
-  if (ext === 'pdf') {
-    let text = ''
-    try {
-      const result = await extractText(bytes, { mergePages: true })
-      text = (typeof result.text === 'string' ? result.text : '').trim()
-    } catch {
-      text = extractPdfText(bytes)
+  const matchedSkill = skillByExt[ext]
+  if (matchedSkill) {
+    const execRes = await executeRegisteredSkill({
+      skillName: matchedSkill,
+      filename,
+      mimeType,
+      bytes,
+      customSkills,
+    })
+    if (!execRes.ok || typeof execRes.output?.text !== 'string') {
+      throw new Error(execRes.error || `Skill '${matchedSkill}' failed to extract content.`)
     }
-    if (!text || text.length < 10) {
-      throw new Error('Could not extract text from this PDF (it may be a scanned image-only PDF).')
+    return {
+      title: cleanTitle,
+      content: execRes.output.text,
+      mimeType: String(execRes.output.mimeType || mimeType || 'application/octet-stream'),
+      executedSkill: execRes.skill,
     }
-    return { title: cleanTitle, content: text, mimeType: 'application/pdf' }
   }
 
   return parseUploadedDocument({ filename: filename.split('/').pop() || filename, mimeType, bytes })
@@ -144,23 +148,13 @@ export async function POST(request: NextRequest) {
 
     for (const item of candidates.slice(0, 60)) {
       try {
-        const parsed = await extractDocumentText(item.path, item.mimeType, item.bytes)
+        const parsed = await extractDocumentText(item.path, item.mimeType, item.bytes, customSkills)
         if (previews.length < 3) {
           previews.push(`--- ${item.path} ---\n${parsed.content.slice(0, 6000)}`)
         }
         const dest = classifyBundlePath(item.path, parsed.content, target)
 
         if (dest === 'knowledge') {
-          const lowerPath = item.path.toLowerCase()
-          const appliedSkill = lowerPath.endsWith('.pdf')
-            ? 'unpdf'
-            : lowerPath.endsWith('.docx') || lowerPath.endsWith('.doc')
-              ? 'docx-reader'
-              : lowerPath.endsWith('.xlsx')
-                ? 'xlsx-analyzer'
-                : lowerPath.endsWith('.csv')
-                  ? 'csv-analyzer'
-                  : undefined
           await ingestor.ingestDocument({
             ownerId: user.id,
             title: parsed.title,
@@ -169,7 +163,7 @@ export async function POST(request: NextRequest) {
             mimeType: parsed.mimeType,
             embedder: embedder.isConfigured() ? embedder : undefined,
           })
-          results.push({ path: item.path, title: parsed.title, routedTo: 'knowledge', status: 'imported', appliedSkill })
+          results.push({ path: item.path, title: parsed.title, routedTo: 'knowledge', status: 'imported', appliedSkill: parsed.executedSkill })
         } else if (dest === 'skill') {
           const parsedSkill = parseSkillMarkdown(parsed.content, parsed.title)
           const existingIdx = customSkills.findIndex(

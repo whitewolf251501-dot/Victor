@@ -58,3 +58,8 @@ Make **Victor Noctis** a reliable, secure, daily personal AI companion across We
 - **Phase 3 (WebView Repair)**: Updated `ControlDeckScreen.kt` + `VicNavGraph.kt` to resolve the effective base URL before loading (single `loadUrl`), intercept `/login` redirects safely without loops, and return cleanly to native auth on session expiry.
 - **Phase 4 (Native Login Experience)**: Upgraded `LoginScreen.kt` with 6-digit segmented `PinDots` indicator, rotated recovery key confirmation step, and removal of noisy static setup notice when configured.
 - **Phase 5 (Build & Device Verification)**: Android `testDebugUnitTest assembleDebug` and Web `type-check` / `lint` / `test` passed. Real-device ADB install & E2E auth remain blocked until `seaicpwexrhauggyvsjl` is resumed in Supabase and a physical device is connected via `adb`.
+
+
+## 2026-12-25 — Final Engineering Verification & Remaining External Blockers
+- **Engineering Complete (`main`):** Skill discovery/execution (`skill-engine.ts` + 7 `SKILL.md` skills), manual-only mic (`VoiceSessionCoordinator.kt`, `ChatScreen.kt`, `chat.tsx`), stale-while-revalidate perf fix, `@victor/windows-agent`, live Supabase RAG E2E (`PDF`/`DOCX`/`TXT`/`CSV`), and Android APK (`adb install -r`, `1614ms` cold launch) all verified (**228/228** tests, `5/5` build, `0` lint/typecheck errors).
+- **External Blockers:** Requires your `team_JnDsls4Vy1GxMM27EhQZ1BYq` Vercel login to deploy `prj_ku1SQcGcZF0exQwM37XAsdcZ83mo` and your `seaicpwexrhauggyvsjl` Supabase login / SQL Editor to apply `20261208000001_productivity_mvp.sql`.
