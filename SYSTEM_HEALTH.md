@@ -19,3 +19,10 @@ Last Audited: 2026-12-23
 | Android Kotlin/Compose App | `apps/android` | **Working (Build & Login UI Verified on Device) / Auth Blocked** | `./gradlew.bat testDebugUnitTest assembleDebug` passes. Installed & verified on Xiaomi `22101316UP` (Android 14): `LoginScreen` tabs & error surfacing work with zero crashes. Live login & Command Deck WebView blocked until Supabase `seaicpwexrhauggyvsjl` is resumed. |
 | Three.js Wolf Interface | `apps/web/src/components/victor/Wolf3DScene.tsx` | **Working** | Dynamic WebGL load with automatic `2D SVG` fallback (`WolfAvatar`) and mode toggle. |
 | Legacy Electron Desktop App | `apps/desktop/main.js` | **Unsafe or obsolete** | `nodeIntegration: true`, `contextIsolation: false`, `webSecurity: false`, no auth. Kept strictly isolated. |
+
+
+## 2026-12-24 — Live Supabase, APK & Windows Agent Update
+- **Supabase (`seaicpwexrhauggyvsjl`):** Active & reachable (`profiles`, `memories`, `knowledge_documents`, `devices` -> `HTTP 200`); `productivity_items` -> `HTTP 404` (`20261208000001_productivity_mvp.sql` pending).
+- **Paired Windows Background Agent (`apps/windows-agent`):** Added `@victor/windows-agent` with explicit `/api/devices/pair` claiming, path-traversal/secret-file blocking, command allowlist, explicit user approval callback, and `audit.jsonl` (`5/5` tests passing).
+- **Android (`89o7dmivnjqwmzf6`):** `ChatScreen` screen-capture vision button wired, APK rebuilt (`BUILD SUCCESSFUL`), `adb install -r` succeeded preserving app data, Cold launch `2044ms`, Hot resume `784ms`, `0` crashes.
+- **Vercel (`https://web-kappa-three-yxcipefm7j.vercel.app`):** Live `/login` (`200`), `/api/auth/owner/status` (`200`); redeploy **BLOCKED** pending `team_JnDsls4Vy1GxMM27EhQZ1BYq` Vercel auth.
