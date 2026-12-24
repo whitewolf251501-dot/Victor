@@ -19,8 +19,39 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id')?.trim();
     const query = searchParams.get('query') || searchParams.get('q');
     const projectTag = searchParams.get('project')?.trim() || undefined;
+
+    if (id) {
+      const { data: doc, error: docErr } = await supabase
+        .from('knowledge_documents')
+        .select('id, title, source_uri, mime_type, content_hash, chunk_count, created_at, updated_at')
+        .eq('id', id)
+        .eq('owner_id', user.id)
+        .maybeSingle();
+
+      if (docErr) {
+        return NextResponse.json({ error: docErr.message }, { status: 500 });
+      }
+      if (!doc) {
+        return NextResponse.json({ error: 'Document not found.' }, { status: 404 });
+      }
+
+      const { data: chunks, error: chunkErr } = await supabase
+        .from('knowledge_chunks')
+        .select('chunk_index, content')
+        .eq('document_id', id)
+        .eq('owner_id', user.id)
+        .order('chunk_index', { ascending: true });
+
+      if (chunkErr) {
+        return NextResponse.json({ error: chunkErr.message }, { status: 500 });
+      }
+
+      const fullContent = (chunks ?? []).map((c: { content: string }) => c.content).join('\n\n');
+      return NextResponse.json({ document: doc, content: fullContent });
+    }
 
     if (query && query.trim().length > 0) {
       const embedder = await createUserEmbeddingService(supabase, user.id);
@@ -177,6 +208,82 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const { user } = await authenticateRequest(request, supabase);
+
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      id?: string;
+      title?: string;
+      content?: string;
+    };
+
+    const id = body.id?.trim();
+    if (!id) {
+      return NextResponse.json({ error: 'Document id is required.' }, { status: 400 });
+    }
+
+    const { data: existing, error: fetchErr } = await supabase
+      .from('knowledge_documents')
+      .select('id, title, source_uri, mime_type')
+      .eq('id', id)
+      .eq('owner_id', user.id)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
+    if (!existing) {
+      return NextResponse.json({ error: 'Document not found.' }, { status: 404 });
+    }
+
+    const nextTitle = body.title?.trim() || existing.title;
+    const nextContent = typeof body.content === 'string' ? body.content.trim() : undefined;
+
+    if (nextContent !== undefined && nextContent.length > 0) {
+      // Remove old chunks and document, then re-ingest so Victor's HybridRetriever adapts immediately
+      await supabase.from('knowledge_chunks').delete().eq('document_id', id).eq('owner_id', user.id);
+      await supabase.from('knowledge_documents').delete().eq('id', id).eq('owner_id', user.id);
+
+      const embedder = await createUserEmbeddingService(supabase, user.id);
+      const ingestor = new KnowledgeIngestor(supabase as any);
+      const updatedDoc = await ingestor.ingestDocument({
+        ownerId: user.id,
+        title: nextTitle,
+        content: nextContent,
+        sourceUri: existing.source_uri ?? undefined,
+        mimeType: existing.mime_type || 'text/plain',
+        embedder: embedder.isConfigured() ? embedder : undefined,
+      });
+
+      return NextResponse.json({
+        updated: true,
+        reindexed: true,
+        document: updatedDoc,
+      });
+    }
+
+    const { error: updateErr } = await supabase
+      .from('knowledge_documents')
+      .update({ title: nextTitle, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('owner_id', user.id);
+
+    if (updateErr) {
+      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ updated: true, reindexed: false, id, title: nextTitle });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Failed to update document' }, { status: 500 });
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -192,6 +299,12 @@ export async function DELETE(request: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'id query param is required' }, { status: 400 });
     }
+
+    await supabase
+      .from('knowledge_chunks')
+      .delete()
+      .eq('document_id', id)
+      .eq('owner_id', user.id);
 
     const { error: deleteError } = await supabase
       .from('knowledge_documents')

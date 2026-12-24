@@ -2,10 +2,11 @@
 
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { Eye, Pencil, Trash2, X } from 'lucide-react'
 import { victorData } from '@/lib/victor/services'
 import { formatDisplayDate } from '@/lib/victor/dates'
 import { KNOWLEDGE_CATEGORY_LABELS } from '@/lib/victor/category-labels'
-import type { KnowledgeCategory } from '@/lib/victor/types'
+import type { KnowledgeCategory, KnowledgeDocument } from '@/lib/victor/types'
 import { KEYS, refresh, useKnowledge } from '@/lib/victor/use-victor-data'
 import { Badge, Button, EmptyState, Field, FilterChip, INPUT_CLASS, LoadingText, Panel, SearchField, SELECT_CLASS, StatusMessage, TEXTAREA_CLASS } from '../ui/primitives'
 import { FileImportCard } from '../ui/file-import-card'
@@ -16,6 +17,14 @@ export function CommandKnowledge() {
   const { data: documents } = useKnowledge()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<KnowledgeCategory | 'all'>('all')
+  const [selectedDoc, setSelectedDoc] = useState<KnowledgeDocument | null>(null)
+  const [docContent, setDocContent] = useState('')
+  const [editTitle, setEditTitle] = useState('')
+  const [isEditing, setIsEditing] = useState(false)
+  const [loadingDoc, setLoadingDoc] = useState(false)
+  const [savingDoc, setSavingDoc] = useState(false)
+  const [docError, setDocError] = useState<string | null>(null)
+  const [docSuccess, setDocSuccess] = useState<string | null>(null)
 
   if (!documents) return <LoadingText>Loading library…</LoadingText>
 
@@ -24,48 +33,202 @@ export function CommandKnowledge() {
     .filter((doc) => category === 'all' || doc.category === category)
     .filter((doc) => !normalisedQuery || `${doc.title} ${doc.summary} ${doc.source}`.toLowerCase().includes(normalisedQuery))
 
+  async function openDocument(doc: KnowledgeDocument, editMode: boolean) {
+    setSelectedDoc(doc)
+    setEditTitle(doc.title)
+    setIsEditing(editMode)
+    setDocError(null)
+    setDocSuccess(null)
+    setLoadingDoc(true)
+    try {
+      const res = await fetch(`/api/victor/knowledge?id=${encodeURIComponent(doc.id)}`, { cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not load document content.')
+      setDocContent(String(data.content ?? ''))
+    } catch (err: unknown) {
+      setDocError(err instanceof Error ? err.message : 'Failed to load document.')
+      setDocContent('')
+    } finally {
+      setLoadingDoc(false)
+    }
+  }
+
+  async function saveDocumentEdit() {
+    if (!selectedDoc) return
+    if (!editTitle.trim() || !docContent.trim()) {
+      setDocError('Title and content cannot be empty.')
+      return
+    }
+    setSavingDoc(true)
+    setDocError(null)
+    setDocSuccess(null)
+    try {
+      const res = await fetch('/api/victor/knowledge', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: selectedDoc.id,
+          title: editTitle.trim(),
+          content: docContent.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Failed to update document.')
+      setIsEditing(false)
+      setDocSuccess('Updated and re-indexed. Victor has adapted to the new content.')
+      await refresh(KEYS.knowledge)
+      if (data.document?.id) {
+        setSelectedDoc((prev) => (prev ? { ...prev, id: data.document.id, title: editTitle.trim() } : null))
+      }
+    } catch (err: unknown) {
+      setDocError(err instanceof Error ? err.message : 'Failed to save changes.')
+    } finally {
+      setSavingDoc(false)
+    }
+  }
+
+  async function deleteDocument(doc: KnowledgeDocument) {
+    setDocError(null)
+    setDocSuccess(null)
+    try {
+      const res = await fetch(`/api/victor/knowledge?id=${encodeURIComponent(doc.id)}`, {
+        method: 'DELETE',
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not delete document.')
+      if (selectedDoc?.id === doc.id) {
+        setSelectedDoc(null)
+      }
+      setDocSuccess(`Deleted "${doc.title}" from Victor's knowledge index.`)
+      await refresh(KEYS.knowledge)
+    } catch (err: unknown) {
+      setDocError(err instanceof Error ? err.message : 'Delete failed.')
+    }
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-      <Panel title="Library" description="Documents indexed in Victor HybridRetriever (/api/victor/knowledge).">
-        <div className="mb-4 space-y-3">
-          <SearchField label="Search library" placeholder="Search titles, summaries or sources" value={query} onChange={setQuery} />
-          <div role="group" aria-label="Filter by category" className="flex flex-wrap gap-2">
-            <FilterChip pressed={category === 'all'} onClick={() => setCategory('all')}>
-              All
-            </FilterChip>
-            {CATEGORIES.map((value) => (
-              <FilterChip key={value} pressed={category === value} onClick={() => setCategory(value)}>
-                {KNOWLEDGE_CATEGORY_LABELS[value]}
+      <div className="space-y-6">
+        <Panel title="Library" description="View, edit, re-index, or delete documents in Victor HybridRetriever (/api/victor/knowledge).">
+          <div className="mb-4 space-y-3">
+            <SearchField label="Search library" placeholder="Search titles, summaries or sources" value={query} onChange={setQuery} />
+            <div role="group" aria-label="Filter by category" className="flex flex-wrap gap-2">
+              <FilterChip pressed={category === 'all'} onClick={() => setCategory('all')}>
+                All
               </FilterChip>
-            ))}
+              {CATEGORIES.map((value) => (
+                <FilterChip key={value} pressed={category === value} onClick={() => setCategory(value)}>
+                  {KNOWLEDGE_CATEGORY_LABELS[value]}
+                </FilterChip>
+              ))}
+            </div>
           </div>
-        </div>
-        {visible.length === 0 ? (
-          <EmptyState>No documents match this search.</EmptyState>
-        ) : (
-          <ul className="space-y-3">
-            {visible.map((doc) => (
-              <li key={doc.id} className="rounded-xl border border-border bg-surface-2/60 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <p className="font-medium text-pretty">{doc.title}</p>
-                  <Badge tone={doc.status === 'sample_indexed' ? 'cyan' : 'neutral'}>
-                    {doc.status === 'sample_indexed' ? 'Indexed' : 'Not processed'}
-                  </Badge>
+
+          {docError && <div className="mb-3"><StatusMessage tone="danger">{docError}</StatusMessage></div>}
+          {docSuccess && <div className="mb-3"><StatusMessage tone="cyan">{docSuccess}</StatusMessage></div>}
+
+          {visible.length === 0 ? (
+            <EmptyState>No documents match this search.</EmptyState>
+          ) : (
+            <ul className="space-y-3">
+              {visible.map((doc) => (
+                <li key={doc.id} className="rounded-xl border border-border bg-surface-2/60 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="font-medium text-pretty">{doc.title}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={doc.status === 'sample_indexed' ? 'cyan' : 'neutral'}>
+                        {doc.status === 'sample_indexed' ? 'Indexed' : 'Not processed'}
+                      </Badge>
+                      <Button variant="ghost" onClick={() => void openDocument(doc, false)} aria-label={`View ${doc.title}`}>
+                        <Eye className="size-3.5" />
+                        View
+                      </Button>
+                      <Button variant="ghost" onClick={() => void openDocument(doc, true)} aria-label={`Edit ${doc.title}`}>
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </Button>
+                      <Button variant="danger" onClick={() => void deleteDocument(doc)} aria-label={`Delete ${doc.title}`}>
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground text-pretty">{doc.summary}</p>
+                  <p className="mt-2 text-xs text-subtle">
+                    {KNOWLEDGE_CATEGORY_LABELS[doc.category]} · {doc.source} · Added {formatDisplayDate(doc.addedAt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        {selectedDoc && (
+          <Panel
+            title={isEditing ? `Editing: ${selectedDoc.title}` : selectedDoc.title}
+            description={isEditing ? 'Saving re-chunks and re-embeds this file so Victor adapts immediately.' : `Source: ${selectedDoc.source}`}
+            action={
+              <Button variant="ghost" onClick={() => setSelectedDoc(null)} aria-label="Close document viewer">
+                <X className="size-4" />
+              </Button>
+            }
+          >
+            {loadingDoc ? (
+              <LoadingText>Loading full indexed content…</LoadingText>
+            ) : isEditing ? (
+              <div className="space-y-4">
+                <Field label="Title">
+                  {(id) => (
+                    <input
+                      id={id}
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  )}
+                </Field>
+                <Field label="Indexed Content">
+                  {(id) => (
+                    <textarea
+                      id={id}
+                      value={docContent}
+                      rows={10}
+                      onChange={(e) => setDocContent(e.target.value)}
+                      className={TEXTAREA_CLASS}
+                    />
+                  )}
+                </Field>
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={() => setIsEditing(false)} disabled={savingDoc}>
+                    Cancel
+                  </Button>
+                  <Button variant="primary" onClick={() => void saveDocumentEdit()} disabled={savingDoc}>
+                    {savingDoc ? 'Re-indexing…' : 'Save & Re-index'}
+                  </Button>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground text-pretty">{doc.summary}</p>
-                <p className="mt-2 text-xs text-subtle">
-                  {KNOWLEDGE_CATEGORY_LABELS[doc.category]} · {doc.source} · Added {formatDisplayDate(doc.addedAt)}
-                </p>
-              </li>
-            ))}
-          </ul>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl border border-border bg-surface-2/80 p-4 text-xs leading-relaxed text-foreground">
+                  {docContent || 'No text chunks stored for this document.'}
+                </pre>
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={() => setIsEditing(true)}>
+                    <Pencil className="mr-1 size-3.5" /> Edit & Re-index
+                  </Button>
+                  <Button variant="danger" onClick={() => void deleteDocument(selectedDoc)}>
+                    <Trash2 className="mr-1 size-3.5" /> Delete
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Panel>
         )}
-      </Panel>
+      </div>
 
       <div className="space-y-6">
         <FileImportCard
           title="Upload File or .zip"
-          description="Drop in .md, .txt, .docx, .xlsx, .csv, or a .zip bundle to index into RAG."
+          description="Drop in .pdf, .docx, .doc, .md, .txt, .xlsx, .csv, or a .zip bundle to index into RAG."
           defaultTarget="knowledge"
         />
         <AddDocumentPanel />
