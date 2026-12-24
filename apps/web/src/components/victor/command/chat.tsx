@@ -15,7 +15,7 @@ import { Badge, Button, EmptyState, INPUT_CLASS, LoadingText, Panel, StatusMessa
 
 const MAX_MESSAGE_LENGTH = 4000
 const MAX_TEXT_ATTACHMENT_CHARS = 8000
-const CHAT_REQUEST_TIMEOUT_MS = 35000
+const CHAT_REQUEST_TIMEOUT_MS = 45000
 
 const BUBBLE_CLASS = {
   user: 'ml-auto border-primary/30 bg-primary/10',

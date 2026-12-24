@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 import { createServiceClient } from '@/lib/supabase/admin';
 import {
   getOrCreateConversation,
@@ -897,6 +900,7 @@ export async function POST(request: NextRequest) {
                 let streamProvider: string | undefined;
                 let streamFallbackUsed = false;
                 try {
+                  controller.enqueue(encoder.encode(': connected\n\n'));
                   for await (const { chunk, fallbackUsed, model, provider } of modelRouter.streamResponse(
                     assembled.messages,
                     assembled.systemPrompt
@@ -990,6 +994,7 @@ export async function POST(request: NextRequest) {
                 'Content-Type': 'text/event-stream; charset=utf-8',
                 'Cache-Control': 'no-cache, no-transform',
                 Connection: 'keep-alive',
+                'X-Accel-Buffering': 'no',
                 ...GATEWAY_CORS_HEADERS,
               },
             });
