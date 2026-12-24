@@ -73,3 +73,11 @@ Last Updated: 2026-12-24
 - **Live Supabase `productivity_items` (`seaicpwexrhauggyvsjl`):**
   - `ANON_SELECT_ROWS: 0` (RLS active), `INSERT_OK`, `CROSS_USER_ROWS: 0`, `UPDATE_OK` (`trigger_updated_at_changed: true`), `DELETE_OK: true`.
 - **Physical Phone (`89o7dmivnjqwmzf6`):** App launched (`WARM` `298ms`) and rendered `LoginScreen` (`TRUSTED DEVICE • PIN OR PASSWORD`) cleanly; post-login 5-turn spoken TTS & MediaProjection Reel tests await interactive Master Password entry on device.
+
+
+## 2026-12-25 — Owner-Assisted Phone Acceptance Session (Xiaomi `89o7dmivnjqwmzf6`)
+- **WebView Mic Permission Fix (`a6679eb`):** Overrode `onPermissionRequest` in `ControlDeckScreen.kt` to grant `RESOURCE_AUDIO_CAPTURE` for the Victor host when `RECORD_AUDIO` is granted; rebuilt & installed via `adb install -r` (data preserved).
+- **SSE Timeout & Flush Fix (`721b895`):** Added `maxDuration = 60`, `force-dynamic`, `'X-Accel-Buffering': 'no'`, and `: connected` SSE flush in `apps/web/src/app/api/victor/chat/route.ts`, plus `CHAT_REQUEST_TIMEOUT_MS = 45000` in `chat.tsx` (`type-check` 4/4, `lint` 0, `test` pass, `build` 5/5).
+- **Live Voice E2E (5 Spoken Exchanges — PASS):** Verified in Supabase `messages` (`4b0c8870`): `20:47:42Z` -> `20:47:43Z` (`1.10s`), `20:48:10Z` -> `20:48:12Z` (`1.73s`), `20:50:23Z` -> `20:50:24Z` (`1.37s`, continuity verified), `20:50:53Z` -> `20:50:55Z` (`1.49s`, audible TTS + tap-to-interrupt), `20:51:10Z` -> `20:51:11Z` (`1.31s`). Manual-only mic confirmed (stays OFF after TTS and interruption).
+- **CV RAG & Memory (PARTIAL PASS):** `Shlok_Pandya_CV` (`9` chunks) in `knowledge_documents`; CV summary (`20:59:22Z`, `1.81s`), follow-up skills retrieval (`21:06:00Z`), and `memories` row (`"my key skills"`, `21:04:05Z`) verified in Supabase. Initial PDF+chat combined request hit 45s client timer because `/api/victor/import` + `/api/victor/chat` shared one timer.
+- **Remaining (Scheduled for Tomorrow):** Inspect Screen (MediaProjection + Reel), Alarms/Reminders + Dialer/SMS gating, Memory recall/delete, Multi-format Knowledge, Skills/Power Packs UI, Windows Agent pairing, and Network recovery (`VICTOR_ACCEPTANCE_TESTS_TOMORROW.md`).
