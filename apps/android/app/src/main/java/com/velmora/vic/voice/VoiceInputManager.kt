@@ -28,6 +28,7 @@ class VoiceInputManager(private val context: Context) {
     private var silenceRunnable: Runnable? = null
     private var currentTranscript: String = ""
     private var hasSubmittedCurrentSession = false
+    private var listenStartedAtMs: Long = 0L
 
     private val _state = MutableStateFlow(VoiceInputState.IDLE)
     val state: StateFlow<VoiceInputState> = _state.asStateFlow()
@@ -84,6 +85,7 @@ class VoiceInputManager(private val context: Context) {
         _rmsDb.value = 0f
         currentTranscript = ""
         hasSubmittedCurrentSession = false
+        listenStartedAtMs = System.currentTimeMillis()
 
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -134,6 +136,8 @@ class VoiceInputManager(private val context: Context) {
                         hasSubmittedCurrentSession = true
                         _transcript.value = text
                         _state.value = VoiceInputState.PROCESSING
+                        val sttMs = if (listenStartedAtMs > 0L) System.currentTimeMillis() - listenStartedAtMs else null
+                        if (sttMs != null) VoiceSessionCoordinator.recordLatency(sttMs = sttMs)
                         VoiceSessionCoordinator.onThinking(text)
                         onAutoSubmit(text)
                     } else {
@@ -182,6 +186,8 @@ class VoiceInputManager(private val context: Context) {
             if (!hasSubmittedCurrentSession && text.isNotBlank() && _state.value == VoiceInputState.LISTENING) {
                 hasSubmittedCurrentSession = true
                 _state.value = VoiceInputState.PROCESSING
+                val sttMs = if (listenStartedAtMs > 0L) System.currentTimeMillis() - listenStartedAtMs else null
+                if (sttMs != null) VoiceSessionCoordinator.recordLatency(sttMs = sttMs)
                 VoiceSessionCoordinator.onThinking(text)
                 cleanupRecognizer()
                 onAutoSubmit(text)

@@ -1,5 +1,7 @@
 package com.velmora.vic.voice
 
+import android.os.Handler
+import android.os.Looper
 import com.velmora.vic.companion.CompanionState
 import com.velmora.vic.companion.CompanionStateController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,15 +16,26 @@ enum class VoicePipelineState {
     LISTENING,
     THINKING,
     SPEAKING,
+    INTERRUPTED,
     ERROR
 }
+
+data class VoiceLatencyMetrics(
+    val sttMs: Long? = null,
+    val chatFirstTokenMs: Long? = null,
+    val chatTotalMs: Long? = null,
+    val ttsStartMs: Long? = null,
+    val totalMs: Long? = null
+)
 
 data class VoiceCoordinatorSnapshot(
     val pipelineState: VoicePipelineState = VoicePipelineState.IDLE,
     val activeSource: String? = null,
     val lastTranscript: String = "",
     val lastError: String? = null,
-    val wakeWordActive: Boolean = false
+    val wakeWordActive: Boolean = false,
+    val handsFreeMode: Boolean = false,
+    val latency: VoiceLatencyMetrics = VoiceLatencyMetrics()
 )
 
 /**
@@ -43,6 +56,36 @@ object VoiceSessionCoordinator {
 
     @Volatile
     var onResumeWakeWordRequested: (() -> Unit)? = null
+
+    @Volatile
+    var onContinueConversationRequested: (() -> Unit)? = null
+
+    fun setHandsFreeMode(enabled: Boolean) {
+        _snapshot.update { it.copy(handsFreeMode = enabled) }
+        if (!enabled) {
+            onSessionCancelledOrIdle()
+        }
+    }
+
+    fun recordLatency(
+        sttMs: Long? = null,
+        chatFirstTokenMs: Long? = null,
+        chatTotalMs: Long? = null,
+        ttsStartMs: Long? = null,
+        totalMs: Long? = null
+    ) {
+        _snapshot.update { cur ->
+            cur.copy(
+                latency = cur.latency.copy(
+                    sttMs = sttMs ?: cur.latency.sttMs,
+                    chatFirstTokenMs = chatFirstTokenMs ?: cur.latency.chatFirstTokenMs,
+                    chatTotalMs = chatTotalMs ?: cur.latency.chatTotalMs,
+                    ttsStartMs = ttsStartMs ?: cur.latency.ttsStartMs,
+                    totalMs = totalMs ?: cur.latency.totalMs
+                )
+            )
+        }
+    }
 
     fun tryBeginVoiceSession(source: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val current = _snapshot.value.pipelineState
@@ -94,7 +137,11 @@ object VoiceSessionCoordinator {
     }
 
     fun onSpeakingFinished() {
-        val nextPipeline = if (_snapshot.value.wakeWordActive) {
+        val current = _snapshot.value
+        if (current.pipelineState == VoicePipelineState.INTERRUPTED) {
+            return
+        }
+        val nextPipeline = if (current.wakeWordActive) {
             VoicePipelineState.WAKE_LISTENING
         } else {
             VoicePipelineState.IDLE
@@ -108,7 +155,13 @@ object VoiceSessionCoordinator {
         if (CompanionStateController.getState() == CompanionState.SPEAKING) {
             CompanionStateController.transition(CompanionState.IDLE)
         }
-        if (_snapshot.value.wakeWordActive) {
+        if (current.handsFreeMode && onContinueConversationRequested != null) {
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (_snapshot.value.handsFreeMode && _snapshot.value.pipelineState == VoicePipelineState.IDLE) {
+                    onContinueConversationRequested?.invoke()
+                }
+            }, 350L)
+        } else if (current.wakeWordActive) {
             onResumeWakeWordRequested?.invoke()
         }
     }
@@ -160,7 +213,15 @@ object VoiceSessionCoordinator {
     fun interruptSpeech() {
         VoiceOutputManager.stop()
         if (_snapshot.value.pipelineState == VoicePipelineState.SPEAKING) {
-            onSpeakingFinished()
+            _snapshot.update {
+                it.copy(
+                    pipelineState = VoicePipelineState.INTERRUPTED,
+                    activeSource = null
+                )
+            }
+            if (CompanionStateController.getState() == CompanionState.SPEAKING) {
+                CompanionStateController.transition(CompanionState.IDLE)
+            }
         }
     }
 
@@ -168,6 +229,7 @@ object VoiceSessionCoordinator {
         lastActivationAtMs.set(0L)
         onPauseWakeWordRequested = null
         onResumeWakeWordRequested = null
+        onContinueConversationRequested = null
         _snapshot.value = VoiceCoordinatorSnapshot()
     }
 }

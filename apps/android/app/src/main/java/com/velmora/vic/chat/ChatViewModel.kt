@@ -103,8 +103,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val streamId = "stream-${UUID.randomUUID()}"
             val accumulated = StringBuilder()
+            val chatStartMs = System.currentTimeMillis()
+            var firstTokenMs: Long? = null
 
             val result = repository.sendMessageStream(trimmed, convId) { chunk ->
+                if (firstTokenMs == null) {
+                    firstTokenMs = System.currentTimeMillis() - chatStartMs
+                    com.velmora.vic.voice.VoiceSessionCoordinator.recordLatency(chatFirstTokenMs = firstTokenMs)
+                }
                 accumulated.append(chunk)
                 val updatedContent = accumulated.toString()
                 _uiState.update { state ->
@@ -128,6 +134,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.fold(
                 onSuccess = { payload ->
+                    val chatTotalMs = System.currentTimeMillis() - chatStartMs
+                    com.velmora.vic.voice.VoiceSessionCoordinator.recordLatency(
+                        chatFirstTokenMs = firstTokenMs ?: chatTotalMs,
+                        chatTotalMs = chatTotalMs,
+                        totalMs = chatTotalMs
+                    )
                     val resolvedConvId = payload.conversationId
                     val token = payload.pendingAction?.token ?: payload.approvalToken
                     _uiState.update {
@@ -179,6 +191,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 error = err.message ?: "Failed to transmit directive to Victor."
                             )
                         }
+                        com.velmora.vic.voice.VoiceSessionCoordinator.onError(
+                            err.message ?: "Failed to transmit directive to Victor."
+                        )
                     }
                 }
             )

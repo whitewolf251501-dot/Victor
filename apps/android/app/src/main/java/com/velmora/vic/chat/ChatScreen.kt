@@ -43,6 +43,8 @@ import com.velmora.vic.ui.theme.*
 import com.velmora.vic.voice.VoiceInputManager
 import com.velmora.vic.voice.VoiceInputState
 import com.velmora.vic.voice.VoiceOutputManager
+import com.velmora.vic.voice.VoicePipelineState
+import com.velmora.vic.voice.VoiceSessionCoordinator
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,6 +64,8 @@ fun ChatScreen(
     val voiceState by voiceInputManager.state.collectAsState()
     val voiceTranscript by voiceInputManager.transcript.collectAsState()
     val voiceError by voiceInputManager.error.collectAsState()
+    val coordinatorSnapshot by VoiceSessionCoordinator.snapshot.collectAsState()
+    val isSpeaking by VoiceOutputManager.isSpeaking.collectAsState()
 
     var inputText by remember { mutableStateOf("") }
     var screenAttached by remember { mutableStateOf(VictorContextStore.hasPendingScreenshot()) }
@@ -125,7 +129,21 @@ fun ChatScreen(
     }
 
     DisposableEffect(Unit) {
+        VoiceSessionCoordinator.onContinueConversationRequested = {
+            voiceInputManager.startListening(
+                source = "chat_voice_loop",
+                onPermissionNeeded = {
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onAutoSubmit = { transcript ->
+                    inputText = ""
+                    viewModel.sendMessage(transcript)
+                }
+            )
+        }
         onDispose {
+            VoiceSessionCoordinator.onContinueConversationRequested = null
+            VoiceSessionCoordinator.setHandsFreeMode(false)
             voiceInputManager.stopListening()
             VoiceOutputManager.stop()
         }
@@ -340,6 +358,94 @@ fun ChatScreen(
                             item {
                                 ThinkingBubble()
                             }
+                        }
+                    }
+                }
+            }
+
+            // Voice Pipeline Status, 2-Way Loop & Latency HUD
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = VictorSurfaceVariant.copy(alpha = 0.7f)
+            ) {
+                val stageLabel = when {
+                    voiceState == VoiceInputState.PROCESSING -> "PROCESSING"
+                    coordinatorSnapshot.pipelineState == VoicePipelineState.LISTENING || voiceState == VoiceInputState.LISTENING -> "LISTENING"
+                    coordinatorSnapshot.pipelineState == VoicePipelineState.THINKING || uiState.isThinking -> "THINKING"
+                    coordinatorSnapshot.pipelineState == VoicePipelineState.SPEAKING || isSpeaking -> "SPEAKING"
+                    coordinatorSnapshot.pipelineState == VoicePipelineState.INTERRUPTED -> "INTERRUPTED"
+                    coordinatorSnapshot.pipelineState == VoicePipelineState.ERROR || voiceState == VoiceInputState.ERROR -> "ERROR"
+                    else -> "VOICE READY"
+                }
+                val lat = coordinatorSnapshot.latency
+                val latencySummary = listOfNotNull(
+                    lat.sttMs?.let { "STT ${it}ms" },
+                    lat.chatFirstTokenMs?.let { "LLM ${it}ms" },
+                    lat.ttsStartMs?.let { "TTS ${it}ms" }
+                ).joinToString(" · ")
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stageLabel,
+                            color = if (stageLabel == "ERROR") VictorRose else VictorCyan,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (latencySummary.isNotBlank()) {
+                            Text(
+                                text = latencySummary,
+                                color = VictorTextTertiary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isSpeaking || coordinatorSnapshot.pipelineState == VoicePipelineState.SPEAKING) {
+                            OutlinedButton(
+                                onClick = { VoiceSessionCoordinator.interruptSpeech() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Interrupt", fontSize = 11.sp, color = VictorRose)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val next = !coordinatorSnapshot.handsFreeMode
+                                VoiceSessionCoordinator.setHandsFreeMode(next)
+                                if (next && voiceState != VoiceInputState.LISTENING) {
+                                    voiceInputManager.startListening(
+                                        source = "chat_voice_loop",
+                                        onPermissionNeeded = {
+                                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        onAutoSubmit = { transcript ->
+                                            inputText = ""
+                                            viewModel.sendMessage(transcript)
+                                        }
+                                    )
+                                } else if (!next) {
+                                    voiceInputManager.stopListening()
+                                    VoiceOutputManager.stop()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text(
+                                text = if (coordinatorSnapshot.handsFreeMode) "2-Way: ON" else "2-Way: OFF",
+                                fontSize = 11.sp,
+                                color = if (coordinatorSnapshot.handsFreeMode) VictorCyan else VictorTextSecondary
+                            )
                         }
                     }
                 }

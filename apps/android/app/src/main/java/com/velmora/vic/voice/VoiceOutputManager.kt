@@ -2,6 +2,7 @@ package com.velmora.vic.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -25,6 +26,14 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var isInitialized = false
+    private var initError: String? = null
+    private var speakRequestedAtMs: Long = 0L
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            stop()
+        }
+    }
 
     private val TTS_ENABLED_KEY = booleanPreferencesKey("tts_enabled")
     private val TTS_RATE_KEY = floatPreferencesKey("tts_rate")
@@ -56,6 +65,10 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         _isSpeaking.value = true
+                        val ttsLatency = if (speakRequestedAtMs > 0L) System.currentTimeMillis() - speakRequestedAtMs else null
+                        if (ttsLatency != null) {
+                            VoiceSessionCoordinator.recordLatency(ttsStartMs = ttsLatency)
+                        }
                         VoiceSessionCoordinator.onSpeakingStarted()
                     }
 
@@ -69,18 +82,22 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
                     override fun onError(utteranceId: String?) {
                         _isSpeaking.value = false
                         abandonAudioFocus()
-                        VoiceSessionCoordinator.onSpeakingFinished()
+                        VoiceSessionCoordinator.onError("Text-to-Speech playback failed.")
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         _isSpeaking.value = false
                         abandonAudioFocus()
-                        VoiceSessionCoordinator.onSpeakingFinished()
+                        VoiceSessionCoordinator.onError("Text-to-Speech playback error ($errorCode).")
                     }
                 })
 
                 isInitialized = true
+                initError = null
             }
+        } else {
+            isInitialized = false
+            initError = "Text-to-Speech initialization failed (status $status)."
         }
     }
 
@@ -95,15 +112,36 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
         }
     }
 
+    fun isHeadsetOrBluetoothConnected(): Boolean {
+        val am = audioManager ?: return false
+        val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return outputs.any { dev ->
+            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+        }
+    }
+
     fun speak(text: String) {
-        if (!isInitialized || tts == null) return
+        if (!isInitialized || tts == null) {
+            VoiceSessionCoordinator.onError(initError ?: "Text-to-Speech engine is not ready on this device.")
+            return
+        }
         val cleaned = cleanTextForSpeech(text)
         if (cleaned.isBlank()) return
 
+        speakRequestedAtMs = System.currentTimeMillis()
         requestAudioFocus()
         tts?.setPitch(currentPitch)
         tts?.setSpeechRate(currentRate)
-        tts?.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, "vic_tts_output_${System.currentTimeMillis()}")
+        val res = tts?.speak(cleaned, TextToSpeech.QUEUE_FLUSH, null, "vic_tts_output_${System.currentTimeMillis()}")
+        if (res == TextToSpeech.ERROR) {
+            _isSpeaking.value = false
+            abandonAudioFocus()
+            VoiceSessionCoordinator.onError("Failed to queue Text-to-Speech playback.")
+        }
     }
 
     fun stop() {
@@ -133,6 +171,7 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
+                .setOnAudioFocusChangeListener(focusChangeListener)
                 .build()
                 .also { focusRequest = it }
             am.requestAudioFocus(req)
