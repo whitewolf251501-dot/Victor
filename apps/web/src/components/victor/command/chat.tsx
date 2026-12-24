@@ -63,7 +63,6 @@ export function CommandChat() {
   const [sending, setSending] = useState(false)
   const [pipelineStage, setPipelineStage] = useState<string | null>(null)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
-  const [handsFree, setHandsFree] = useState(false)
   const [interrupted, setInterrupted] = useState(false)
   const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -86,7 +85,7 @@ export function CommandChat() {
       // Barge-in: immediately stop Victor from speaking when user starts talking
       if (voiceOut.state === 'speaking') {
         setInterrupted(true)
-        setPipelineStage('Interrupted — listening…')
+        setPipelineStage('Interrupted — tap Mic when ready.')
       }
       voiceOut.stop()
     },
@@ -96,20 +95,6 @@ export function CommandChat() {
       void sendTextRef.current(spokenText, voiceMetrics)
     },
   })
-
-  const prevVoiceOutRef = useRef(voiceOut.state)
-  useEffect(() => {
-    const prev = prevVoiceOutRef.current
-    prevVoiceOutRef.current = voiceOut.state
-    if (prev === 'speaking' && voiceOut.state === 'idle' && handsFree && voiceEnabled && !sending && !interrupted) {
-      const t = setTimeout(() => {
-        if (voiceIn.state === 'idle') {
-          voiceIn.startListening()
-        }
-      }, 350)
-      return () => clearTimeout(t)
-    }
-  }, [voiceOut.state, handsFree, voiceEnabled, sending, interrupted, voiceIn])
 
   useEffect(() => {
     if (voiceOut.metrics.firstAudioMs !== null) {
@@ -508,24 +493,6 @@ export function CommandChat() {
               {voiceEnabled ? <Volume2 className="size-3.5 text-primary" /> : <VolumeX className="size-3.5 text-muted-foreground" />}
               {voiceEnabled ? 'Voice replies on' : 'Voice replies off'}
             </button>
-            <Button
-              variant={handsFree ? 'primary' : 'ghost'}
-              onClick={() => {
-                const next = !handsFree
-                setHandsFree(next)
-                setInterrupted(false)
-                if (next) {
-                  setVoiceEnabled(true)
-                  if (voiceIn.state === 'idle') voiceIn.startListening()
-                } else {
-                  voiceIn.cancelListening()
-                  voiceOut.stop()
-                  setPipelineStage(null)
-                }
-              }}
-            >
-              {handsFree ? '2-Way: ON' : '2-Way: OFF'}
-            </Button>
             {voiceOut.state === 'speaking' && (
               <Button
                 variant="ghost"

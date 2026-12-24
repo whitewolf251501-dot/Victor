@@ -1,7 +1,5 @@
 package com.velmora.vic.voice
 
-import android.os.Handler
-import android.os.Looper
 import com.velmora.vic.companion.CompanionState
 import com.velmora.vic.companion.CompanionStateController
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +32,6 @@ data class VoiceCoordinatorSnapshot(
     val lastTranscript: String = "",
     val lastError: String? = null,
     val wakeWordActive: Boolean = false,
-    val handsFreeMode: Boolean = false,
     val latency: VoiceLatencyMetrics = VoiceLatencyMetrics()
 )
 
@@ -56,16 +53,6 @@ object VoiceSessionCoordinator {
 
     @Volatile
     var onResumeWakeWordRequested: (() -> Unit)? = null
-
-    @Volatile
-    var onContinueConversationRequested: (() -> Unit)? = null
-
-    fun setHandsFreeMode(enabled: Boolean) {
-        _snapshot.update { it.copy(handsFreeMode = enabled) }
-        if (!enabled) {
-            onSessionCancelledOrIdle()
-        }
-    }
 
     fun recordLatency(
         sttMs: Long? = null,
@@ -155,13 +142,7 @@ object VoiceSessionCoordinator {
         if (CompanionStateController.getState() == CompanionState.SPEAKING) {
             CompanionStateController.transition(CompanionState.IDLE)
         }
-        if (current.handsFreeMode && onContinueConversationRequested != null) {
-            Handler(Looper.getMainLooper()).postDelayed({
-                if (_snapshot.value.handsFreeMode && _snapshot.value.pipelineState == VoicePipelineState.IDLE) {
-                    onContinueConversationRequested?.invoke()
-                }
-            }, 350L)
-        } else if (current.wakeWordActive) {
+        if (current.wakeWordActive) {
             onResumeWakeWordRequested?.invoke()
         }
     }
@@ -229,7 +210,6 @@ object VoiceSessionCoordinator {
         lastActivationAtMs.set(0L)
         onPauseWakeWordRequested = null
         onResumeWakeWordRequested = null
-        onContinueConversationRequested = null
         _snapshot.value = VoiceCoordinatorSnapshot()
     }
 }

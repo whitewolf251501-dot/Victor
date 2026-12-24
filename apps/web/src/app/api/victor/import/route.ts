@@ -5,6 +5,7 @@ import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/ga
 import { DEFAULT_STUDIO_STATE, normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config'
 import { extractText } from 'unpdf'
 import { extractDocText, extractDocxText, extractPdfFirstJpegBase64, extractPdfText, extractXlsxText, extractZipEntries } from '@/lib/victor/zip-bundle'
+import { parseSkillMarkdown } from '@/lib/victor/skill-parser'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +16,7 @@ interface ImportedItemResult {
   title: string
   routedTo: 'knowledge' | 'skill' | 'tool' | 'workflow' | 'skipped'
   status: 'imported' | 'skipped' | 'error'
+  appliedSkill?: string
   detail?: string
 }
 
@@ -149,6 +151,16 @@ export async function POST(request: NextRequest) {
         const dest = classifyBundlePath(item.path, parsed.content, target)
 
         if (dest === 'knowledge') {
+          const lowerPath = item.path.toLowerCase()
+          const appliedSkill = lowerPath.endsWith('.pdf')
+            ? 'unpdf'
+            : lowerPath.endsWith('.docx') || lowerPath.endsWith('.doc')
+              ? 'docx-reader'
+              : lowerPath.endsWith('.xlsx')
+                ? 'xlsx-analyzer'
+                : lowerPath.endsWith('.csv')
+                  ? 'csv-analyzer'
+                  : undefined
           await ingestor.ingestDocument({
             ownerId: user.id,
             title: parsed.title,
@@ -157,20 +169,40 @@ export async function POST(request: NextRequest) {
             mimeType: parsed.mimeType,
             embedder: embedder.isConfigured() ? embedder : undefined,
           })
-          results.push({ path: item.path, title: parsed.title, routedTo: 'knowledge', status: 'imported' })
+          results.push({ path: item.path, title: parsed.title, routedTo: 'knowledge', status: 'imported', appliedSkill })
         } else if (dest === 'skill') {
-          const id = `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-          customSkills.push({
+          const parsedSkill = parseSkillMarkdown(parsed.content, parsed.title)
+          const existingIdx = customSkills.findIndex(
+            (s) => String(s?.name || '').toLowerCase() === parsedSkill.name.toLowerCase(),
+          )
+          const id =
+            existingIdx >= 0 && customSkills[existingIdx]?.id
+              ? customSkills[existingIdx].id
+              : `skill-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+          const nextSkill = {
             id,
-            name: parsed.title,
-            description: parsed.content.split('\n').find((l) => l.trim() && !l.startsWith('#') && !l.startsWith('---'))?.slice(0, 180) || 'Imported skill',
-            instructions: parsed.content,
+            name: parsedSkill.name,
+            version: parsedSkill.version,
+            description: parsedSkill.description,
+            triggers: parsedSkill.triggers,
+            inputs: parsedSkill.inputs,
+            tools: parsedSkill.tools,
+            permissions: parsedSkill.permissions,
+            outputFormat: parsedSkill.outputFormat,
+            failureHandling: parsedSkill.failureHandling,
+            hasTestCases: parsedSkill.hasTestCases,
+            instructions: parsedSkill.instructions,
             source: item.path,
             enabled: true,
             addedAt: new Date().toISOString(),
-          })
+          }
+          if (existingIdx >= 0) {
+            customSkills[existingIdx] = nextSkill
+          } else {
+            customSkills.push(nextSkill)
+          }
           studioDirty = true
-          results.push({ path: item.path, title: parsed.title, routedTo: 'skill', status: 'imported' })
+          results.push({ path: item.path, title: parsedSkill.name, routedTo: 'skill', status: 'imported' })
         } else if (dest === 'tool') {
           const id = `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
           customTools.push({

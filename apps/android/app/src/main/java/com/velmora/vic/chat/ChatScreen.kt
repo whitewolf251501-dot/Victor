@@ -129,21 +129,7 @@ fun ChatScreen(
     }
 
     DisposableEffect(Unit) {
-        VoiceSessionCoordinator.onContinueConversationRequested = {
-            voiceInputManager.startListening(
-                source = "chat_voice_loop",
-                onPermissionNeeded = {
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                onAutoSubmit = { transcript ->
-                    inputText = ""
-                    viewModel.sendMessage(transcript)
-                }
-            )
-        }
         onDispose {
-            VoiceSessionCoordinator.onContinueConversationRequested = null
-            VoiceSessionCoordinator.setHandsFreeMode(false)
             voiceInputManager.stopListening()
             VoiceOutputManager.stop()
         }
@@ -418,34 +404,14 @@ fun ChatScreen(
                                 Text("Interrupt", fontSize = 11.sp, color = VictorRose)
                             }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                val next = !coordinatorSnapshot.handsFreeMode
-                                VoiceSessionCoordinator.setHandsFreeMode(next)
-                                if (next && voiceState != VoiceInputState.LISTENING) {
-                                    voiceInputManager.startListening(
-                                        source = "chat_voice_loop",
-                                        onPermissionNeeded = {
-                                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        },
-                                        onAutoSubmit = { transcript ->
-                                            inputText = ""
-                                            viewModel.sendMessage(transcript)
-                                        }
-                                    )
-                                } else if (!next) {
-                                    voiceInputManager.stopListening()
-                                    VoiceOutputManager.stop()
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text(
-                                text = if (coordinatorSnapshot.handsFreeMode) "2-Way: ON" else "2-Way: OFF",
-                                fontSize = 11.sp,
-                                color = if (coordinatorSnapshot.handsFreeMode) VictorCyan else VictorTextSecondary
-                            )
+                        if (voiceState == VoiceInputState.LISTENING) {
+                            OutlinedButton(
+                                onClick = { voiceInputManager.stopListening() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text("Stop Mic", fontSize = 11.sp, color = VictorCyan)
+                            }
                         }
                     }
                 }

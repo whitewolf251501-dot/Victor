@@ -49,6 +49,11 @@ class VictorBootReceiver : BroadcastReceiver() {
             return
         }
 
+        // Restore persistent proactive briefing schedule across reboots/updates
+        try {
+            com.velmora.vic.proactive.VictorProactiveReceiver.scheduleBriefings(context)
+        } catch (_: Exception) {}
+
         if (shouldAutoResumeOverlay(context) && Settings.canDrawOverlays(context)) {
             try {
                 val overlayIntent = Intent(context, VictorOverlayService::class.java).apply {
