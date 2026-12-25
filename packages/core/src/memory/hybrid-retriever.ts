@@ -64,6 +64,22 @@ export class HybridRetriever {
     return undefined;
   }
 
+  private static readonly STOPWORDS = new Set([
+    'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was',
+    'one', 'our', 'out', 'day', 'get', 'has', 'him', 'his', 'how', 'its', 'may', 'new',
+    'now', 'old', 'see', 'two', 'way', 'who', 'did', 'let', 'put', 'say', 'she', 'too',
+    'use', 'from', 'that', 'this', 'with', 'have', 'will', 'your', 'what', 'when',
+    'where', 'which', 'while', 'about', 'after', 'again', 'been', 'being', 'both',
+    'could', 'does', 'doing', 'done', 'down', 'each', 'into', 'just', 'like', 'made',
+    'make', 'many', 'more', 'most', 'much', 'must', 'need', 'next', 'only', 'other',
+    'over', 'same', 'some', 'such', 'take', 'tell', 'than', 'them', 'then', 'there',
+    'these', 'they', 'time', 'very', 'want', 'well', 'were', 'would', 'here', 'right',
+    'please', 'across', 'show', 'give', 'find', 'list', 'check', 'screen', 'details',
+    'app', 'file', 'document', 'brief', 'cite', 'source', 'page', 'set', 'add', 'update',
+    'minute', 'minutes', 'hour', 'hours', 'today', 'tomorrow', 'yesterday', 'csv', 'pdf',
+    'docx', 'xlsx', 'txt',
+  ]);
+
   public static extractKeywords(query: string): string[] {
     return Array.from(
       new Set(
@@ -71,7 +87,7 @@ export class HybridRetriever {
           .toLowerCase()
           .replace(/[^a-z0-9\s]/g, ' ')
           .split(/\s+/)
-          .filter((w) => w.length >= 3)
+          .filter((w) => w.length >= 3 && !HybridRetriever.STOPWORDS.has(w))
       )
     );
   }
@@ -182,7 +198,23 @@ export class HybridRetriever {
         createdAt: row.created_at,
       };
 
-      const kwScore = HybridRetriever.calculateKeywordScore(queryTokens, chunk.content);
+      const searchableText = [
+        parentDoc?.title ?? '',
+        parentDoc?.sourceUri ?? '',
+        chunk.content,
+      ].join(' ');
+      const kwScore = HybridRetriever.calculateKeywordScore(queryTokens, searchableText);
+      const docMetaBonus =
+        parentDoc && queryTokens.length > 0
+          ? HybridRetriever.calculateKeywordScore(
+              queryTokens,
+              `${parentDoc.title ?? ''} ${parentDoc.sourceUri ?? ''}`
+            ) > 0
+            ? 0.25
+            : 0
+          : 0;
+      const effectiveKwScore = Math.min(1, kwScore + docMetaBonus);
+
       let vecScore = 0;
       const hasVectorMatch = Boolean(
         options.queryEmbedding &&
@@ -196,8 +228,8 @@ export class HybridRetriever {
       }
 
       const combinedScore = hasVectorMatch
-        ? kwScore * kwWeight + vecScore * vecWeight
-        : kwScore;
+        ? effectiveKwScore * kwWeight + vecScore * vecWeight
+        : effectiveKwScore;
 
       const matchType: 'keyword' | 'vector' | 'hybrid' = hasVectorMatch
         ? kwScore > 0
@@ -205,7 +237,12 @@ export class HybridRetriever {
           : 'vector'
         : 'keyword';
 
-      if (combinedScore >= minScore || queryTokens.length === 0) {
+      const passesThreshold =
+        hasVectorMatch
+          ? combinedScore >= minScore
+          : queryTokens.length > 0 && (kwScore >= Math.max(minScore, 0.2) || docMetaBonus > 0);
+
+      if (passesThreshold) {
         scoredResults.push({
           chunk,
           document: parentDoc,

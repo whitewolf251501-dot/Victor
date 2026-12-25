@@ -1,6 +1,12 @@
-import { GoogleGenerativeAI, type Content, type Part } from '@google/generative-ai';
+import {
+  GoogleGenerativeAI,
+  SchemaType,
+  type Content,
+  type FunctionDeclaration,
+  type Part,
+} from '@google/generative-ai';
 import type { ImageAttachment, Message } from '@victor/shared';
-import type { ModelProvider } from './provider.interface';
+import type { ModelProvider, ToolCall, ToolCallResult, ToolDeclaration } from './provider.interface';
 
 export class GeminiProviderError extends Error {
   public readonly code: string;
@@ -80,6 +86,10 @@ export class GeminiProvider implements ModelProvider {
     return this.modelName;
   }
 
+  public supportsVision(): boolean {
+    return true;
+  }
+
   public async isAvailable(): Promise<boolean> {
     try {
       this.assertServerEnvironment();
@@ -145,6 +155,84 @@ export class GeminiProvider implements ModelProvider {
       const rawMessage = error instanceof Error ? error.message : String(error);
       throw new GeminiProviderError(
         `Failed to generate response: ${rawMessage}`,
+        'GENERATION_FAILED',
+        error
+      );
+    }
+  }
+
+  public async generateWithTools(
+    messages: Message[],
+    systemPrompt: string,
+    tools: ToolDeclaration[],
+    imageAttachment?: ImageAttachment
+  ): Promise<ToolCallResult> {
+    if (!tools || tools.length === 0) {
+      return { content: await this.generateResponse(messages, systemPrompt, imageAttachment), toolCalls: [] };
+    }
+
+    try {
+      const client = this.getClient();
+      const mapSchemaType = (t: string): SchemaType => {
+        if (t === 'number') return SchemaType.NUMBER;
+        if (t === 'boolean') return SchemaType.BOOLEAN;
+        if (t === 'array') return SchemaType.ARRAY;
+        if (t === 'object') return SchemaType.OBJECT;
+        return SchemaType.STRING;
+      };
+
+      const functionDeclarations: FunctionDeclaration[] = tools.map((tool) => {
+        const properties: Record<string, any> = {};
+        for (const [k, prop] of Object.entries(tool.parameters.properties || {})) {
+          properties[k] = {
+            type: mapSchemaType(prop.type),
+            description: prop.description,
+            ...(prop.enum ? { enum: prop.enum } : {}),
+          };
+        }
+        return {
+          name: tool.name,
+          description: tool.description,
+          parameters: {
+            type: SchemaType.OBJECT,
+            properties,
+            required: tool.parameters.required ?? [],
+          },
+        };
+      });
+
+      const model = client.getGenerativeModel({
+        model: this.modelName,
+        systemInstruction: systemPrompt,
+        tools: [{ functionDeclarations }],
+      });
+
+      const contents = this.buildContents(messages, imageAttachment);
+      const result = await model.generateContent({ contents });
+      const response = await result.response;
+
+      const rawCalls = typeof response.functionCalls === 'function' ? response.functionCalls() ?? [] : [];
+      const toolCalls: ToolCall[] = rawCalls.map((fc, idx) => ({
+        id: `gemini-call-${idx}`,
+        name: fc.name,
+        args: (fc.args && typeof fc.args === 'object' ? fc.args : {}) as Record<string, unknown>,
+      }));
+
+      let text = '';
+      try {
+        text = response.text();
+      } catch {
+        text = '';
+      }
+
+      return { content: text, toolCalls };
+    } catch (error: unknown) {
+      if (error instanceof GeminiProviderError) {
+        throw error;
+      }
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      throw new GeminiProviderError(
+        `Failed to generate tool response: ${rawMessage}`,
         'GENERATION_FAILED',
         error
       );

@@ -1,5 +1,5 @@
 import type { Message } from '@victor/shared';
-import type { ModelProvider } from './provider.interface';
+import type { ModelProvider, ToolCall, ToolCallResult, ToolDeclaration } from './provider.interface';
 
 export interface OpenAICompatibleConfig {
   apiKey?: string;
@@ -55,6 +55,22 @@ export class OpenAICompatibleProvider implements ModelProvider {
     return this.modelName;
   }
 
+  public supportsVision(): boolean {
+    const m = this.modelName.toLowerCase();
+    return (
+      m.includes('gpt-4o') ||
+      m.includes('gpt-4.1') ||
+      m.includes('gpt-4-vision') ||
+      m.includes('vision') ||
+      m.includes('llava') ||
+      m.includes('gemini') ||
+      m.includes('claude-3') ||
+      m.includes('claude-4') ||
+      m.includes('qwen2-vl') ||
+      m.includes('qwen2.5-vl')
+    );
+  }
+
   public async isAvailable(): Promise<boolean> {
     try {
       this.assertServerEnvironment();
@@ -64,18 +80,36 @@ export class OpenAICompatibleProvider implements ModelProvider {
     }
   }
 
-  private formatPayload(messages: Message[], systemPrompt: string, stream: boolean = false) {
-    const formatted = [
+  private formatMessages(messages: Message[], systemPrompt: string) {
+    const allowImages = this.supportsVision();
+    return [
       { role: 'system', content: systemPrompt },
-      ...messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
+      ...messages.map((m) => {
+        if (allowImages && m.imageAttachment?.base64Data) {
+          const mime = m.imageAttachment.mimeType || 'image/jpeg';
+          return {
+            role: m.role,
+            content: [
+              { type: 'text', text: m.content },
+              {
+                type: 'image_url',
+                image_url: { url: `data:${mime};base64,${m.imageAttachment.base64Data}` },
+              },
+            ],
+          };
+        }
+        return {
+          role: m.role,
+          content: m.content,
+        };
+      }),
     ];
+  }
 
+  private formatPayload(messages: Message[], systemPrompt: string, stream: boolean = false) {
     return {
       model: this.modelName,
-      messages: formatted,
+      messages: this.formatMessages(messages, systemPrompt),
       temperature: this.temperature,
       stream,
     };
@@ -118,6 +152,93 @@ export class OpenAICompatibleProvider implements ModelProvider {
       }
       const rawMessage = error instanceof Error ? error.message : String(error);
       throw new OpenAICompatibleError(`Failed to generate response: ${rawMessage}`, 'GENERATION_FAILED', error);
+    }
+  }
+
+  public async generateWithTools(
+    messages: Message[],
+    systemPrompt: string,
+    tools: ToolDeclaration[]
+  ): Promise<ToolCallResult> {
+    this.assertServerEnvironment();
+    if (!this.apiKey) {
+      throw new OpenAICompatibleError('API key is not configured for OpenAI-compatible provider.', 'MISSING_API_KEY');
+    }
+    if (!tools || tools.length === 0) {
+      return { content: await this.generateResponse(messages, systemPrompt), toolCalls: [] };
+    }
+
+    try {
+      const basePayload = this.formatPayload(messages, systemPrompt, false);
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          ...basePayload,
+          tools: tools.map((t) => ({
+            type: 'function',
+            function: {
+              name: t.name,
+              description: t.description,
+              parameters: t.parameters,
+            },
+          })),
+          tool_choice: 'auto',
+        }),
+      });
+
+      if (!response.ok) {
+        const errorBody = await response.text().catch(() => '');
+        throw new OpenAICompatibleError(
+          `Provider tool request failed with status ${response.status}: ${errorBody}`,
+          `HTTP_${response.status}`
+        );
+      }
+
+      const data = (await response.json()) as {
+        choices?: Array<{
+          message?: {
+            content?: string | null;
+            tool_calls?: Array<{
+              id?: string;
+              function?: { name?: string; arguments?: string };
+            }>;
+          };
+        }>;
+      };
+
+      const msg = data.choices?.[0]?.message;
+      const toolCalls: ToolCall[] = [];
+      for (const tc of msg?.tool_calls ?? []) {
+        const fnName = tc.function?.name;
+        if (!fnName) continue;
+        let parsedArgs: Record<string, unknown> = {};
+        if (typeof tc.function?.arguments === 'string' && tc.function.arguments.trim()) {
+          try {
+            const rawParsed = JSON.parse(tc.function.arguments);
+            if (rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)) {
+              parsedArgs = rawParsed as Record<string, unknown>;
+            }
+          } catch {
+            parsedArgs = { __parseError: tc.function.arguments };
+          }
+        }
+        toolCalls.push({ id: tc.id, name: fnName, args: parsedArgs });
+      }
+
+      return {
+        content: typeof msg?.content === 'string' ? msg.content : '',
+        toolCalls,
+      };
+    } catch (error: unknown) {
+      if (error instanceof OpenAICompatibleError) {
+        throw error;
+      }
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      throw new OpenAICompatibleError(`Failed to generate tool response: ${rawMessage}`, 'GENERATION_FAILED', error);
     }
   }
 

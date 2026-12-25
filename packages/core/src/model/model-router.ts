@@ -1,5 +1,5 @@
 import type { Message, ModelRoutingMetrics } from '@victor/shared';
-import type { ModelProvider } from './provider.interface';
+import type { ModelProvider, ToolCall, ToolDeclaration } from './provider.interface';
 
 export interface ModelRouterConfig {
   primary: ModelProvider;
@@ -10,6 +10,12 @@ export interface ModelRouterConfig {
 
 export interface RoutedResponse {
   content: string;
+  metrics: ModelRoutingMetrics;
+}
+
+export interface RoutedToolResponse {
+  content: string;
+  toolCalls: ToolCall[];
   metrics: ModelRoutingMetrics;
 }
 
@@ -108,14 +114,37 @@ export class ModelRouter {
     }
   }
 
+  private hasImageAttachments(messages: Message[]): boolean {
+    return messages.some((m) => Boolean(m.imageAttachment?.base64Data));
+  }
+
+  private getCandidateProviders(messages: Message[]): { providers: ModelProvider[]; requiresVision: boolean } {
+    const requiresVision = this.hasImageAttachments(messages);
+    if (!requiresVision) {
+      return { providers: this.providers, requiresVision: false };
+    }
+    const visionProviders = this.providers.filter(
+      (p) => typeof p.supportsVision === 'function' && p.supportsVision()
+    );
+    return { providers: visionProviders, requiresVision: true };
+  }
+
   public async generateResponse(messages: Message[], systemPrompt: string): Promise<RoutedResponse> {
     const startTime = Date.now();
     const failures: string[] = [];
     let lastAttemptedError: unknown = null;
     let attemptedCount = 0;
 
-    for (let i = 0; i < this.providers.length; i++) {
-      const provider = this.providers[i];
+    const { providers: candidates, requiresVision } = this.getCandidateProviders(messages);
+    if (requiresVision && candidates.length === 0) {
+      throw new ModelRouterError(
+        'No vision-capable AI provider is configured to analyze the attached image. Configure Gemini or a vision-capable model in Settings.',
+        'VISION_PROVIDER_REQUIRED'
+      );
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const provider = candidates[i];
       const available = await this.isProviderAvailable(provider);
       if (!available) {
         failures.push(`${provider.getModelName()}: unavailable`);
@@ -135,7 +164,7 @@ export class ModelRouter {
           metrics: {
             provider: provider.constructor.name,
             model: provider.getModelName(),
-            fallbackUsed: i > 0,
+            fallbackUsed: provider !== this.primary,
             latencyMs,
             timestamp: new Date().toISOString(),
           },
@@ -147,21 +176,23 @@ export class ModelRouter {
       }
     }
 
-    if (this.providers.length === 1 && attemptedCount === 1 && lastAttemptedError) {
+    if (candidates.length === 1 && attemptedCount === 1 && lastAttemptedError) {
       throw lastAttemptedError;
     }
 
-    if (this.providers.length === 1 && attemptedCount === 0) {
+    if (candidates.length === 1 && attemptedCount === 0) {
       throw new ModelRouterError(
-        `Primary provider ${this.primary.getModelName()} is unavailable and no fallback provider is configured.`,
+        `Primary provider ${candidates[0].getModelName()} is unavailable and no fallback provider is configured.`,
         'PRIMARY_UNAVAILABLE'
       );
     }
 
     if (attemptedCount === 0) {
       throw new ModelRouterError(
-        `No available AI provider (${failures.join('; ')}).`,
-        'NO_AVAILABLE_PROVIDER'
+        requiresVision
+          ? `No available vision-capable AI provider (${failures.join('; ')}).`
+          : `No available AI provider (${failures.join('; ')}).`,
+        requiresVision ? 'VISION_PROVIDER_REQUIRED' : 'NO_AVAILABLE_PROVIDER'
       );
     }
 
@@ -247,6 +278,80 @@ export class ModelRouter {
     throw new ModelRouterError(
       `Streaming failed across all providers (${failures.join('; ')}).`,
       'STREAM_FAILED'
+    );
+  }
+
+  public async generateWithTools(
+    messages: Message[],
+    systemPrompt: string,
+    tools: ToolDeclaration[]
+  ): Promise<RoutedToolResponse> {
+    const startTime = Date.now();
+    const failures: string[] = [];
+    let lastAttemptedError: unknown = null;
+    let attemptedCount = 0;
+
+    const { providers: candidates, requiresVision } = this.getCandidateProviders(messages);
+    if (requiresVision && candidates.length === 0) {
+      throw new ModelRouterError(
+        'No vision-capable AI provider is configured to analyze the attached image. Configure Gemini or a vision-capable model in Settings.',
+        'VISION_PROVIDER_REQUIRED'
+      );
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const provider = candidates[i];
+      const available = await this.isProviderAvailable(provider);
+      if (!available) {
+        failures.push(`${provider.getModelName()}: unavailable`);
+        continue;
+      }
+
+      attemptedCount++;
+      try {
+        const result = await this.executeWithTimeout(
+          async () => {
+            if (typeof provider.generateWithTools === 'function') {
+              return provider.generateWithTools(messages, systemPrompt, tools);
+            }
+            const content = await provider.generateResponse(messages, systemPrompt);
+            return { content, toolCalls: [] };
+          },
+          this.timeoutMs,
+          provider.getModelName()
+        );
+
+        return {
+          content: result.content,
+          toolCalls: result.toolCalls,
+          metrics: {
+            provider: provider.constructor.name,
+            model: provider.getModelName(),
+            fallbackUsed: provider !== this.primary,
+            latencyMs: Date.now() - startTime,
+            timestamp: new Date().toISOString(),
+          },
+        };
+      } catch (err: unknown) {
+        lastAttemptedError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        failures.push(`${provider.getModelName()}: ${ModelRouterError.sanitizeMessage(msg)}`);
+      }
+    }
+
+    if (attemptedCount === 0) {
+      throw new ModelRouterError(
+        requiresVision
+          ? `No available vision-capable AI provider configured (${failures.join('; ')}).`
+          : `No available AI provider configured (${failures.join('; ')}).`,
+        requiresVision ? 'VISION_PROVIDER_REQUIRED' : 'NO_AVAILABLE_PROVIDER'
+      );
+    }
+
+    const lastMsg = lastAttemptedError instanceof Error ? lastAttemptedError.message : 'All providers failed';
+    throw new ModelRouterError(
+      `All configured AI providers failed (${failures.join('; ')}): ${lastMsg}`,
+      'ALL_PROVIDERS_FAILED'
     );
   }
 }
