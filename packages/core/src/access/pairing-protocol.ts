@@ -73,7 +73,30 @@ export class PairingProtocol {
     const cleanCode = code.trim().toUpperCase();
     const now = new Date();
 
-    const request = this.inMemoryRequests.get(cleanCode);
+    let request = this.inMemoryRequests.get(cleanCode);
+    let loadedFromDb = false;
+
+    if (!request && this.supabase) {
+      const { data: row, error } = await this.supabase
+        .from('device_pairing_requests')
+        .select('code, owner_id, device_type, device_name, expires_at, claimed_at, claimed_device_id, created_at')
+        .eq('code', cleanCode)
+        .maybeSingle();
+
+      if (!error && row) {
+        loadedFromDb = true;
+        request = {
+          code: row.code,
+          ownerId: row.owner_id as OwnerId,
+          deviceType: (row.device_type || 'android') as DeviceType,
+          deviceName: row.device_name || undefined,
+          expiresAt: row.expires_at,
+          claimedAt: row.claimed_at || undefined,
+          claimedDeviceId: row.claimed_device_id ? (row.claimed_device_id as DeviceId) : undefined,
+          createdAt: row.created_at || now.toISOString(),
+        };
+      }
+    }
 
     if (!request) {
       return { success: false, reason: 'Invalid pairing code.' };
@@ -91,6 +114,19 @@ export class PairingProtocol {
     const deviceSecret = randomBytes(32).toString('hex');
     const deviceName = clientReportedName || request.deviceName || 'Authorized Device';
     const deviceType = clientReportedType || request.deviceType || 'android';
+
+    // Atomically mark pairing request claimed in DB first when backed by Supabase to prevent race reuse
+    if (this.supabase && loadedFromDb) {
+      const { data: claimedRows, error: claimErr } = await this.supabase
+        .from('device_pairing_requests')
+        .update({ claimed_at: now.toISOString() })
+        .eq('code', cleanCode)
+        .is('claimed_at', null)
+        .select('code');
+      if (claimErr || !claimedRows || claimedRows.length === 0) {
+        return { success: false, reason: 'Pairing code has already been claimed.' };
+      }
+    }
 
     // Enroll device through device registry
     const device = await this.deviceRegistry.registerDevice({

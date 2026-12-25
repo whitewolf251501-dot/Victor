@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/admin';
 import { DeviceRegistry, PairingProtocol } from '@victor/core';
 import { authenticateRequest } from '@/lib/victor/gateway-core';
 import type { OwnerId, DeviceType } from '@victor/shared';
@@ -41,11 +42,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ pairing: pairingRequest }, { status: 201 });
     } else if (body.action === 'claim') {
       // 2. New device claims a pairing code (does not require pre-existing session)
+      // Use service client server-side to validate & atomically consume the single-use code without weakening RLS
       if (!body.code || typeof body.code !== 'string') {
         return NextResponse.json({ error: 'Pairing code is required.' }, { status: 400 });
       }
 
-      const claimResult = await pairingProtocol.claimPairingCode(
+      const claimClient = createServiceClient() ?? supabase;
+      const claimRegistry = new DeviceRegistry(claimClient);
+      const claimProtocol = new PairingProtocol(claimRegistry, claimClient);
+
+      const claimResult = await claimProtocol.claimPairingCode(
         body.code,
         body.deviceName,
         body.deviceType
@@ -55,7 +61,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: claimResult.reason || 'Pairing failed.' }, { status: 400 });
       }
 
-      return NextResponse.json({ result: claimResult }, { status: 200 });
+      return NextResponse.json(
+        {
+          result: {
+            ...claimResult,
+            ...(claimResult.deviceSecret ? { deviceToken: claimResult.deviceSecret } : {}),
+          },
+        },
+        { status: 200 }
+      );
     }
 
     return NextResponse.json({ error: "Invalid action. Expected 'create' or 'claim'." }, { status: 400 });

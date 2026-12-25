@@ -76,17 +76,18 @@ export async function pairWithServer(params: {
   });
 
   const data = (await res.json().catch(() => ({}))) as {
-    result?: { success?: boolean; deviceId?: string; deviceToken?: string; reason?: string };
+    result?: { success?: boolean; deviceId?: string; deviceToken?: string; deviceSecret?: string; reason?: string };
     error?: string;
   };
 
-  if (!res.ok || !data.result?.success || !data.result.deviceId || !data.result.deviceToken) {
+  const resolvedToken = data.result?.deviceToken || data.result?.deviceSecret;
+  if (!res.ok || !data.result?.success || !data.result.deviceId || !resolvedToken) {
     throw new Error(data.error || data.result?.reason || `Pairing failed with HTTP ${res.status}`);
   }
 
   const record: PairingRecord = {
     deviceId: data.result.deviceId,
-    deviceToken: data.result.deviceToken,
+    deviceToken: resolvedToken,
     deviceName,
     serverUrl: baseUrl,
     pairedAt: new Date().toISOString(),

@@ -192,3 +192,64 @@ test('Middleware allows unauthenticated POST /api/devices/pair for laptop claim 
   const mwSrc = fs.readFileSync(path.join(process.cwd(), 'src/middleware.ts'), 'utf8');
   assert.ok(mwSrc.includes("pathname === '/api/devices/pair' && request.method === 'POST'"));
 });
+
+test('PairingProtocol claims code persisted in Supabase across stateless instances', async () => {
+  const { DeviceRegistry, PairingProtocol } = await import('@victor/core');
+  const rows = new Map<string, any>();
+  const fakeSupabase = {
+    from(table: string) {
+      if (table === 'device_pairing_requests') {
+        return {
+          insert: async (r: any) => { rows.set(r.code, { ...r, claimed_at: null }); return { error: null }; },
+          select() {
+            const filters: Record<string, any> = {};
+            const q = {
+              eq(k: string, v: any) { filters[k] = v; return q; },
+              maybeSingle: async () => ({ data: rows.get(filters.code) ?? null, error: null }),
+            };
+            return q;
+          },
+          update(patch: any) {
+            const filters: Record<string, any> = {};
+            let requireUnclaimed = false;
+            const q: any = {
+              eq(k: string, v: any) { filters[k] = v; return q; },
+              is(k: string, v: any) { if (k === 'claimed_at' && v === null) requireUnclaimed = true; return q; },
+              select: async () => {
+                const row = rows.get(filters.code);
+                if (!row) return { data: [], error: null };
+                if (requireUnclaimed && row.claimed_at) return { data: [], error: null };
+                Object.assign(row, patch);
+                return { data: [{ code: row.code }], error: null };
+              },
+            };
+            q.then = (resolve: any) => {
+              const row = rows.get(filters.code);
+              if (row) Object.assign(row, patch);
+              return Promise.resolve({ error: null }).then(resolve);
+            };
+            return q;
+          },
+        };
+      }
+      return {
+        upsert: async () => ({ error: null }),
+        insert: (r: any) => ({ select: () => ({ single: async () => ({ data: { ...r, id: 'dev-1', enrolled_at: new Date().toISOString(), status: 'online' }, error: null }) }) }),
+      };
+    },
+  } as any;
+
+  // Instance A creates code
+  const instA = new PairingProtocol(new DeviceRegistry(fakeSupabase), fakeSupabase);
+  const req = await instA.createPairingCode('owner-1' as any, 'desktop', 'Laptop');
+
+  // Fresh Instance B (empty inMemoryRequests, simulating Vercel cold lambda) claims it
+  const instB = new PairingProtocol(new DeviceRegistry(fakeSupabase), fakeSupabase);
+  const claimed = await instB.claimPairingCode(req.code, 'Laptop', 'desktop');
+  assert.equal(claimed.success, true);
+  assert.ok(claimed.deviceSecret);
+
+  // Re-claim must fail (single-use atomic check)
+  const reClaim = await instB.claimPairingCode(req.code, 'Laptop', 'desktop');
+  assert.equal(reClaim.success, false);
+});
