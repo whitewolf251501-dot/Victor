@@ -71,8 +71,11 @@ export function CommandChat() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const logRef = useRef<HTMLOListElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const inFlightRef = useRef(false)
+  const timedOutRef = useRef(false)
   const cancelledByUserRef = useRef(false)
   const sendTextRef = useRef<(text: string, voiceMetrics?: VoiceInputMetrics) => Promise<void>>(async () => {})
+  const voiceOutStopRef = useRef<() => void>(() => {})
 
   const activeId = selectedId ?? conversations?.[0]?.id ?? null
   const { data: messages } = useMessages(activeId)
@@ -111,16 +114,23 @@ export function CommandChat() {
   }, [combinedMessages.length, sending, pipelineStage])
 
   useEffect(() => {
+    voiceOutStopRef.current = voiceOut.stop
+  }, [voiceOut.stop])
+
+  // Unmount-only cleanup: never abort an active chat request on normal re-renders or voice state updates
+  useEffect(() => {
     return () => {
       abortRef.current?.abort()
-      voiceOut.stop()
+      voiceOutStopRef.current()
     }
-  }, [voiceOut])
+  }, [])
 
   const cancelActiveRequest = useCallback(() => {
     cancelledByUserRef.current = true
+    timedOutRef.current = false
     abortRef.current?.abort()
     abortRef.current = null
+    inFlightRef.current = false
     voiceIn.cancelListening()
     voiceOut.stop()
     setSending(false)
@@ -130,7 +140,7 @@ export function CommandChat() {
 
   const executeSend = useCallback(
     async (explicitText?: string, voiceMetrics?: VoiceInputMetrics) => {
-      if (!activeId || sending) return
+      if (!activeId || sending || inFlightRef.current) return
 
       const currentDraft = (explicitText ?? draft).trim()
       const currentAttachments = explicitText !== undefined ? [] : [...attachments]
@@ -159,6 +169,7 @@ export function CommandChat() {
         createdAt: new Date().toISOString(),
       }
 
+      inFlightRef.current = true
       setPendingMessages([optimisticUser])
       if (explicitText === undefined) {
         setDraft('')
@@ -167,6 +178,7 @@ export function CommandChat() {
       setSending(true)
       setError(null)
       cancelledByUserRef.current = false
+      timedOutRef.current = false
       setPipelineStage(voiceMetrics ? 'Heard you — processing…' : 'Thinking…')
 
       const reqStart = performance.now()
@@ -176,6 +188,7 @@ export function CommandChat() {
       const controller = new AbortController()
       abortRef.current = controller
       const timeoutId = setTimeout(() => {
+        timedOutRef.current = true
         controller.abort()
       }, CHAT_REQUEST_TIMEOUT_MS)
 
@@ -343,7 +356,9 @@ export function CommandChat() {
           setError(
             cancelledByUserRef.current
               ? 'Request cancelled.'
-              : `Request timed out after ${Math.round(CHAT_REQUEST_TIMEOUT_MS / 1000)}s. Your text input is preserved.`,
+              : timedOutRef.current
+                ? `Request timed out after ${Math.round(CHAT_REQUEST_TIMEOUT_MS / 1000)}s. Your text input is preserved.`
+                : 'Request was interrupted before completing. Your text input is preserved.',
           )
         } else {
           setError(err instanceof Error ? err.message : 'Your message could not be sent. Your draft is still here.')
@@ -352,6 +367,8 @@ export function CommandChat() {
       } finally {
         clearTimeout(timeoutId)
         abortRef.current = null
+        inFlightRef.current = false
+        timedOutRef.current = false
         setSending(false)
         voiceIn.markIdle()
       }

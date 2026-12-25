@@ -14,7 +14,7 @@ const TONE_CLASS: Record<Tone, string> = {
 }
 
 export const INPUT_CLASS =
-  'w-full min-h-11 rounded-lg border border-input bg-surface-2/80 px-3 py-2 text-sm text-foreground placeholder:text-subtle transition-colors focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger'
+  'w-full min-h-11 rounded-lg border border-input bg-surface-2 px-3 py-2 text-sm text-foreground placeholder:text-subtle transition-colors focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger'
 
 export const TEXTAREA_CLASS = `${INPUT_CLASS} min-h-28 resize-y leading-relaxed`
 

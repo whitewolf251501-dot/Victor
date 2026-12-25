@@ -57,10 +57,12 @@ export async function middleware(request: NextRequest) {
   }
 
   // Public routes exempt from session check (all other pages including /dashboard and all non-auth /api/* require auth)
+  // POST /api/devices/pair handles its own auth: `create` requires owner session, `claim` requires valid expiring 6-digit code
   const isPublicRoute =
     pathname === '/login' ||
     pathname === '/setup' ||
-    pathname.startsWith('/api/auth');
+    pathname.startsWith('/api/auth') ||
+    (pathname === '/api/devices/pair' && request.method === 'POST');
 
   const screenLocked = request.cookies.get('victor_screen_locked')?.value === '1';
 

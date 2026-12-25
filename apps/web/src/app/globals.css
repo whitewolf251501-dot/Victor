@@ -5,6 +5,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --vic-black: #0a0a0f;
   --vic-dark: #111118;
   --vic-surface: #1a1a24;
