@@ -374,10 +374,8 @@
   </div>
 
   <script>
-    const { ipcRenderer } = require('electron');
-
     document.getElementById('btn-close').addEventListener('click', () => {
-      ipcRenderer.send('close-cockpit');
+      window.victorDesktop?.closeCockpit();
     });
 
     const pinInput = document.getElementById('gate-pin');

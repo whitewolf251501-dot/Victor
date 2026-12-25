@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { KnowledgeIngestor, HybridRetriever, parseUploadedDocument, DocumentParseError } from '@victor/core';
 import { normalizeProjectTag, parseProjectTag } from '@victor/shared';
-import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core';
+import { authenticateRequest, createUserEmbeddingService, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,6 +118,14 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    const rateLimited = enforceRouteRateLimit(request, {
+      userId: user.id,
+      routeKey: 'victor:knowledge',
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if (rateLimited) return rateLimited;
 
     let title: string | undefined;
     let content: string | undefined;

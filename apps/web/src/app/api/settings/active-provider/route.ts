@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       if (activeSetting) {
         const defaultModel =
           activeSetting.provider === 'gemini'
-            ? 'gemini-2.5-flash'
+            ? 'gemini-3.5-flash-lite'
             : activeSetting.provider === 'groq'
             ? 'llama-3.3-70b-versatile'
             : activeSetting.provider === 'together'

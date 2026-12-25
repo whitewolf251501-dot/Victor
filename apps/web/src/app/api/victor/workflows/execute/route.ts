@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/admin';
-import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { authenticateRequest, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
 import {
   AuthorityEngine,
   BUILTIN_ADAPTERS,
@@ -43,6 +43,14 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = enforceRouteRateLimit(request, {
+      userId: user.id,
+      routeKey: 'victor:workflows:execute',
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
+    if (rateLimited) return rateLimited;
 
     const body = (await request.json().catch(() => ({}))) as {
       goal?: string;

@@ -8,7 +8,7 @@ import {
   CapabilityInvoker,
   AuthorityEngine,
 } from '@victor/core';
-import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { authenticateRequest, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
 import type { CapabilityId, OwnerId, IdentityContext } from '@victor/shared';
 
 export const dynamic = 'force-dynamic';
@@ -130,6 +130,14 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rateLimited = enforceRouteRateLimit(request, {
+      userId: user.id,
+      routeKey: 'victor:tools',
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (rateLimited) return rateLimited;
 
     const body = await request.json().catch(() => ({}));
     const { capabilityId, params, approvalToken, token, decision, action, executionId } = body;

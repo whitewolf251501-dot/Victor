@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import {
   GeminiProvider,
@@ -237,16 +237,132 @@ export async function resolveModelRouter(
 }
 
 export const GATEWAY_CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  Vary: 'Origin',
 };
 
-export function applyCorsHeaders(headers: Headers): Headers {
-  for (const [k, v] of Object.entries(GATEWAY_CORS_HEADERS)) {
+export function resolveAllowedCorsOrigins(): string[] {
+  const configured = `${process.env.VICTOR_ALLOWED_ORIGINS || ''},${process.env.ALLOWED_ORIGINS || ''}`
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  if (process.env.NEXT_PUBLIC_APP_URL?.trim()) {
+    configured.push(process.env.NEXT_PUBLIC_APP_URL.trim().replace(/\/$/, ''));
+  }
+  if (process.env.VERCEL_URL?.trim()) {
+    configured.push(`https://${process.env.VERCEL_URL.trim()}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()) {
+    configured.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`);
+  }
+  return Array.from(new Set(configured));
+}
+
+export function isCorsOriginAllowed(origin: string | null | undefined, requestOrigin?: string | null): boolean {
+  if (!origin) return true; // Native mobile/desktop clients (OkHttp, Node) omit Origin
+  if (requestOrigin && origin === requestOrigin) return true;
+  if (resolveAllowedCorsOrigins().includes(origin)) return true;
+
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function buildGatewayCorsHeaders(request?: NextRequest): Record<string, string> {
+  const headers: Record<string, string> = { ...GATEWAY_CORS_HEADERS };
+  const origin = request?.headers.get('origin');
+  if (origin) {
+    let requestOrigin: string | null = null;
+    try {
+      requestOrigin = request?.url ? new URL(request.url).origin : null;
+    } catch {
+      requestOrigin = null;
+    }
+    if (isCorsOriginAllowed(origin, requestOrigin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+    }
+  }
+  return headers;
+}
+
+export function applyCorsHeaders(headers: Headers, request?: NextRequest): Headers {
+  for (const [k, v] of Object.entries(buildGatewayCorsHeaders(request))) {
     headers.set(k, v);
   }
   return headers;
+}
+
+const gatewayRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function checkGatewayRateLimit(params: {
+  key: string;
+  maxRequests: number;
+  windowMs: number;
+}): { allowed: boolean; remaining: number; resetAt: number } {
+  const { key, maxRequests, windowMs } = params;
+  const now = Date.now();
+  const entry = gatewayRateBuckets.get(key);
+  if (!entry || entry.resetAt <= now) {
+    gatewayRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    if (gatewayRateBuckets.size > 5000) {
+      for (const [k, v] of gatewayRateBuckets.entries()) {
+        if (v.resetAt <= now) gatewayRateBuckets.delete(k);
+      }
+    }
+    return { allowed: true, remaining: maxRequests - 1, resetAt: now + windowMs };
+  }
+  if (entry.count >= maxRequests) {
+    return { allowed: false, remaining: 0, resetAt: entry.resetAt };
+  }
+  entry.count += 1;
+  return { allowed: true, remaining: maxRequests - entry.count, resetAt: entry.resetAt };
+}
+
+export function enforceRouteRateLimit(
+  request: NextRequest,
+  options: {
+    userId?: string | null;
+    routeKey: string;
+    maxRequests: number;
+    windowMs: number;
+    headers?: Record<string, string>;
+  }
+): NextResponse | null {
+  const clientIp =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip')?.trim() ||
+    'unknown';
+  const subjectKey = options.userId ? `user:${options.userId}` : `ip:${clientIp}`;
+  const result = checkGatewayRateLimit({
+    key: `${options.routeKey}:${subjectKey}`,
+    maxRequests: options.maxRequests,
+    windowMs: options.windowMs,
+  });
+
+  if (result.allowed) return null;
+
+  const retryAfterSec = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+  return NextResponse.json(
+    { error: 'Too many requests. Please slow down and try again shortly.' },
+    {
+      status: 429,
+      headers: {
+        ...(options.headers || {}),
+        'Retry-After': String(retryAfterSec),
+        'X-RateLimit-Remaining': '0',
+      },
+    }
+  );
 }
 
 export async function assembleIntelligenceContext(params: {
