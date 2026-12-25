@@ -18,8 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
+import com.velmora.vic.screen.ScreenProjectionRequestActivity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -126,7 +129,8 @@ fun ControlDeckScreen(
                             allowFileAccess = true
                             allowContentAccess = true
                             loadWithOverviewMode = true
-                            useWideViewPort = true
+                            useWideViewPort = false
+                            setInitialScale(0)
                             cacheMode = WebSettings.LOAD_DEFAULT
                             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             userAgentString = "$userAgentString VictorAndroidApp/1.0"
@@ -301,19 +305,54 @@ fun ControlDeckScreen(
             }
         }
 
-        // Top Floating Control Toolbar (Orientation Toggle & Reload)
+        // Compact Floating Control Toolbar positioned clear of header Sign out/Lock & radial dock
         Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp),
+                .align(Alignment.BottomEnd)
+                .padding(end = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             IconButton(
+                onClick = onNavigateToChat,
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(VictorSurface.copy(alpha = 0.9f), shape = MaterialTheme.shapes.small)
+                    .border(1.dp, VictorCyan.copy(alpha = 0.45f), shape = MaterialTheme.shapes.small)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                    contentDescription = "Open Native Chat",
+                    tint = VictorCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            IconButton(
+                onClick = {
+                    val intent = Intent(context, ScreenProjectionRequestActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(VictorSurface.copy(alpha = 0.9f), shape = MaterialTheme.shapes.small)
+                    .border(1.dp, VictorCyan.copy(alpha = 0.45f), shape = MaterialTheme.shapes.small)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CropFree,
+                    contentDescription = "Inspect Screen",
+                    tint = VictorCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            IconButton(
                 onClick = { webViewRef?.reload() },
                 modifier = Modifier
-                    .size(32.dp)
-                    .background(VictorSurface.copy(alpha = 0.85f), shape = MaterialTheme.shapes.small)
-                    .border(1.dp, VictorCyan.copy(alpha = 0.4f), shape = MaterialTheme.shapes.small)
+                    .size(34.dp)
+                    .background(VictorSurface.copy(alpha = 0.9f), shape = MaterialTheme.shapes.small)
+                    .border(1.dp, VictorCyan.copy(alpha = 0.45f), shape = MaterialTheme.shapes.small)
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
@@ -326,9 +365,9 @@ fun ControlDeckScreen(
             IconButton(
                 onClick = toggleOrientation,
                 modifier = Modifier
-                    .size(32.dp)
-                    .background(VictorSurface.copy(alpha = 0.85f), shape = MaterialTheme.shapes.small)
-                    .border(1.dp, VictorCyan.copy(alpha = 0.4f), shape = MaterialTheme.shapes.small)
+                    .size(34.dp)
+                    .background(VictorSurface.copy(alpha = 0.9f), shape = MaterialTheme.shapes.small)
+                    .border(1.dp, VictorCyan.copy(alpha = 0.45f), shape = MaterialTheme.shapes.small)
             ) {
                 Icon(
                     imageVector = Icons.Default.ScreenRotation,
