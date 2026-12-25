@@ -1,8 +1,26 @@
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 let petWindow = null;
 let cockpitWindow = null;
+
+const PET_FILE_URL = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const COCKPIT_FILE_URL = pathToFileURL(path.join(__dirname, 'cockpit.html')).href;
+
+function hardenWindowNavigation(win, allowedFileUrl) {
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    if (targetUrl !== allowedFileUrl) {
+      event.preventDefault();
+    }
+  });
+}
+
+function isAuthorizedIpcSender(event, expectedFileUrl) {
+  const senderUrl = event?.senderFrame?.url || '';
+  return senderUrl === expectedFileUrl;
+}
 
 function createPetWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
@@ -20,12 +38,15 @@ function createPetWindow() {
     resizable: false,
     skipTaskbar: true,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      webSecurity: false
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true,
+      sandbox: true
     }
   });
 
+  hardenWindowNavigation(petWindow, PET_FILE_URL);
   petWindow.loadFile(path.join(__dirname, 'index.html'));
   petWindow.setAlwaysOnTop(true, 'screen-saver');
 
@@ -54,11 +75,15 @@ function createCockpitWindow() {
     alwaysOnTop: true,
     hasShadow: true,
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true,
+      sandbox: true
     }
   });
 
+  hardenWindowNavigation(cockpitWindow, COCKPIT_FILE_URL);
   cockpitWindow.loadFile(path.join(__dirname, 'cockpit.html'));
 
   cockpitWindow.on('closed', () => {
@@ -66,11 +91,13 @@ function createCockpitWindow() {
   });
 }
 
-ipcMain.on('open-cockpit', () => {
+ipcMain.on('open-cockpit', (event) => {
+  if (!isAuthorizedIpcSender(event, PET_FILE_URL)) return;
   createCockpitWindow();
 });
 
-ipcMain.on('close-cockpit', () => {
+ipcMain.on('close-cockpit', (event) => {
+  if (!isAuthorizedIpcSender(event, COCKPIT_FILE_URL)) return;
   if (cockpitWindow) {
     cockpitWindow.close();
   }

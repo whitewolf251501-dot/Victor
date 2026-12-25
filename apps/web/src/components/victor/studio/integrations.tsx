@@ -33,8 +33,8 @@ const PROVIDER_DEFAULTS: Record<string, { baseUrl: string; model: string; sugges
   },
   gemini: {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
-    suggestions: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+    model: 'gemini-3.5-flash-lite',
+    suggestions: ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
     supportsUrl: false,
     isLlm: true,
     hint: 'Google Gemini API key from aistudio.google.com.',

@@ -23,3 +23,15 @@
 ## 2. Remaining Security Conditions Before Production Traffic
 1. Apply additive migration `supabase/migrations/20261208000001_productivity_mvp.sql` via authorized Supabase CLI / SQL editor and verify RLS policies in remote project.
 2. Execute authenticated end-to-end penetration/smoke tests on live physical Android device once `EXT-001` is cleared.
+
+---
+
+## 3. Operation Genesis Mission 02 — Desktop & Gateway Hardening (2026-12-25)
+- **Electron Desktop Hardening ([main.js](file:///D:/Victor/apps/desktop/main.js), [preload.js](file:///D:/Victor/apps/desktop/preload.js), [index.html](file:///D:/Victor/apps/desktop/index.html), [cockpit.html](file:///D:/Victor/apps/desktop/cockpit.html)):**
+  - Enabled `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, and `sandbox: true` on both `petWindow` and `cockpitWindow`.
+  - Replaced direct `require('electron')` calls in renderer HTML with a minimal `contextBridge` API (`window.victorDesktop.openCockpit` / `closeCockpit`) in `preload.js`.
+  - Added `setWindowOpenHandler(() => ({ action: 'deny' }))`, `will-navigate` local-file restriction, and `isAuthorizedIpcSender()` checks on `open-cockpit` and `close-cockpit`.
+- **Gateway CORS & Rate Limiting ([gateway-core.ts](file:///D:/Victor/apps/web/src/lib/victor/gateway-core.ts), [gateway/route.ts](file:///D:/Victor/apps/web/src/app/api/victor/gateway/route.ts), [chat/route.ts](file:///D:/Victor/apps/web/src/app/api/victor/chat/route.ts), [tools/route.ts](file:///D:/Victor/apps/web/src/app/api/victor/tools/route.ts), [workflows/execute/route.ts](file:///D:/Victor/apps/web/src/app/api/victor/workflows/execute/route.ts), [knowledge/route.ts](file:///D:/Victor/apps/web/src/app/api/victor/knowledge/route.ts)):**
+  - Removed wildcard `'Access-Control-Allow-Origin': '*'` from `GATEWAY_CORS_HEADERS`; `buildGatewayCorsHeaders()` now echoes only same-origin or explicitly configured `VICTOR_ALLOWED_ORIGINS` / `ALLOWED_ORIGINS` / `NEXT_PUBLIC_APP_URL` / `VERCEL_URL` (plus `localhost` in non-production), while allowing headerless native mobile/desktop clients without `*`.
+  - Added auth-aware per-user sliding-window rate limiting (`enforceRouteRateLimit`) returning HTTP `429` + `Retry-After` on `/api/victor/chat` (30/min), `/api/victor/tools` (30/min), `/api/victor/workflows/execute` (15/min), `/api/victor/knowledge` (20/min), and `GET /api/victor/gateway` (60/min by IP).
+- **Verified:** [desktop-gateway-security.test.ts](file:///D:/Victor/apps/web/test/desktop-gateway-security.test.ts) & [chat-route.test.ts](file:///D:/Victor/apps/web/test/gateway/chat-route.test.ts) pass (`@victor/web`: `38/38` tests, total `234/234`).

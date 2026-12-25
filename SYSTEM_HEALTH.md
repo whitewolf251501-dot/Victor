@@ -18,7 +18,7 @@ Last Audited: 2026-12-23
 | Live Web Data Service | `apps/web/src/lib/victor/services/live-service.ts` | **Partially implemented** | Mixes `SAMPLE_INTEGRATIONS` into live list; `listDelegationEvents()` returns `[]`; `VictorSettings` partially `localStorage`-only. |
 | Android Kotlin/Compose App | `apps/android` | **Working (Build & Login UI Verified on Device) / Auth Blocked** | `./gradlew.bat testDebugUnitTest assembleDebug` passes. Installed & verified on Xiaomi `22101316UP` (Android 14): `LoginScreen` tabs & error surfacing work with zero crashes. Live login & Command Deck WebView blocked until Supabase `seaicpwexrhauggyvsjl` is resumed. |
 | Three.js Wolf Interface | `apps/web/src/components/victor/Wolf3DScene.tsx` | **Working** | Dynamic WebGL load with automatic `2D SVG` fallback (`WolfAvatar`) and mode toggle. |
-| Legacy Electron Desktop App | `apps/desktop/main.js` | **Unsafe or obsolete** | `nodeIntegration: true`, `contextIsolation: false`, `webSecurity: false`, no auth. Kept strictly isolated. |
+| Legacy Electron Desktop App | `apps/desktop/main.js` | **Hardened (Local)** | `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, `sandbox: true`, minimal `preload.js` IPC bridge, navigation & sender validation. |
 
 
 ## 2026-12-24 — Live Supabase, APK & Windows Agent Update
@@ -41,6 +41,11 @@ Last Audited: 2026-12-23
 
 
 ## 2026-12-25 (Night) — Owner-Assisted Phone Verification Update
+- **Voice Loop (`com.velmora.vic` on `89o7dmivnjqwmzf6`):** **Working (Turn-by-Turn)** — WebView mic permission fixed (`a6679eb`), `chat/route.ts` `maxDuration=60` & SSE flush deployed (`721b895`), 5 spoken exchanges + audible TTS + tap-to-interrupt + manual-only mic verified (`1.10s`–`1.73s` server turnaround).
+
+## 2026-12-25 — Operation Genesis Mission 04: Native LLM Tool Calling
+- **Model & Orchestration (`packages/core/src/model/*`, `apps/web/src/lib/victor/tool-orchestrator.ts`):** Native structured tool calling (`generateWithTools()`) wired into `GeminiProvider`, `OpenAICompatibleProvider`, `ModelRouter`, and `/api/victor/chat` with `AuthorityEngine` L0–L4 enforcement, loop protection, and prompt-injection wrapping.
+- **Local Verification:** `type-check` (4/4), `npm test` (**240/240**), `lint` (0 errors), `build` (5/5) pass. Live provider, interactive desktop, and physical Android verification require owner session/credentials/device.
 - **Voice Loop (`com.velmora.vic` on `89o7dmivnjqwmzf6`):** **Working (Turn-by-Turn)** — WebView mic permission fixed (`a6679eb`), `chat/route.ts` `maxDuration=60` & SSE flush deployed (`721b895`), 5 spoken exchanges + audible TTS + tap-to-interrupt + manual-only mic verified (`1.10s`–`1.73s` server turnaround).
 - **RAG & Memory (`seaicpwexrhauggyvsjl`):** **Working** — `Shlok_Pandya_CV` (`9` chunks) retrieved via follow-up query (`21:06:00Z`); `memories` row saved (`21:04:05Z`).
 - **Remaining Owner Tests:** Saved 14-item checklist to `C:\Users\shlok\OneDrive\Desktop\VICTOR_ACCEPTANCE_TESTS_TOMORROW.md` for tomorrow (Vision/MediaProjection, Personal Ops, Skills/Packs UI, Windows Agent, Network recovery).

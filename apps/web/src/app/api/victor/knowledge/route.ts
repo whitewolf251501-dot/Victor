@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { KnowledgeIngestor, HybridRetriever, parseUploadedDocument, DocumentParseError } from '@victor/core';
 import { normalizeProjectTag, parseProjectTag } from '@victor/shared';
-import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core';
+import { authenticateRequest, createUserEmbeddingService, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
 
 export const dynamic = 'force-dynamic';
 
@@ -118,6 +118,14 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    const rateLimited = enforceRouteRateLimit(request, {
+      userId: user.id,
+      routeKey: 'victor:knowledge',
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if (rateLimited) return rateLimited;
 
     let title: string | undefined;
     let content: string | undefined;
@@ -246,10 +254,7 @@ export async function PATCH(request: NextRequest) {
     const nextContent = typeof body.content === 'string' ? body.content.trim() : undefined;
 
     if (nextContent !== undefined && nextContent.length > 0) {
-      // Remove old chunks and document, then re-ingest so Victor's HybridRetriever adapts immediately
-      await supabase.from('knowledge_chunks').delete().eq('document_id', id).eq('owner_id', user.id);
-      await supabase.from('knowledge_documents').delete().eq('id', id).eq('owner_id', user.id);
-
+      // Atomic edit: ingest replacement FIRST so any failure keeps old doc and chunks intact.
       const embedder = await createUserEmbeddingService(supabase, user.id);
       const ingestor = new KnowledgeIngestor(supabase as any);
       const updatedDoc = await ingestor.ingestDocument({
@@ -260,6 +265,44 @@ export async function PATCH(request: NextRequest) {
         mimeType: existing.mime_type || 'text/plain',
         embedder: embedder.isConfigured() ? embedder : undefined,
       });
+
+      if (updatedDoc.id === id) {
+        // Content hash matched existing doc — update title in place without deleting chunks
+        if (nextTitle !== existing.title) {
+          const { error: titleErr } = await supabase
+            .from('knowledge_documents')
+            .update({ title: nextTitle, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .eq('owner_id', user.id);
+          if (titleErr) {
+            return NextResponse.json({ error: titleErr.message }, { status: 500 });
+          }
+          updatedDoc.title = nextTitle;
+        }
+        return NextResponse.json({
+          updated: true,
+          reindexed: false,
+          document: updatedDoc,
+        });
+      }
+
+      // Replacement doc committed cleanly — now safe to remove old chunks and document
+      const { error: delChunkErr } = await supabase
+        .from('knowledge_chunks')
+        .delete()
+        .eq('document_id', id)
+        .eq('owner_id', user.id);
+      if (delChunkErr) {
+        return NextResponse.json({ error: delChunkErr.message }, { status: 500 });
+      }
+      const { error: delDocErr } = await supabase
+        .from('knowledge_documents')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', user.id);
+      if (delDocErr) {
+        return NextResponse.json({ error: delDocErr.message }, { status: 500 });
+      }
 
       return NextResponse.json({
         updated: true,

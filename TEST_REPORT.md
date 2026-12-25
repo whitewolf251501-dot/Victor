@@ -57,6 +57,22 @@ Last Updated: 2026-12-24
 - **Live Supabase RAG E2E (`seaicpwexrhauggyvsjl`):** Ingested synthetic PDF, DOCX, TXT, and CSV documents; verified retrieval (`hasFact: true` for PDF & CSV), cross-user isolation (`0` leakage), re-index (`72 degrees` updated, `68 degrees` cleared), and post-delete cleanup (`0` stale chunks).
 - **Android APK (`89o7dmivnjqwmzf6`):** `.\gradlew.bat testDebugUnitTest assembleDebug` (`BUILD SUCCESSFUL in 2m 24s`), `adb install -r` (`Success`, data preserved), Cold launch `1614ms` (`0` crashes).
 
+## 2026-12-25 — Operation Genesis Mission 02: Desktop & Gateway Hardening
+- **Modified/Added Files:** `apps/desktop/{main.js,preload.js,index.html,cockpit.html}`, `apps/web/src/lib/victor/gateway-core.ts`, `apps/web/src/app/api/victor/{gateway,chat,tools,workflows/execute,knowledge}/route.ts`, `apps/web/test/{desktop-gateway-security.test.ts,gateway/chat-route.test.ts}`.
+- **Verification Results:**
+  - `npm run type-check`: **PASS** (4/4 packages)
+  - `npm test`: **PASS** (**234/234** tests across 40 suites: `@victor/windows-agent` 5/5, `@victor/core` 191/191, `@victor/web` 38/38 across 11 suites)
+  - `npm run lint`: **PASS** (`No ESLint warnings or errors`)
+  - `npm run build`: **PASS** (5/5 packages: `@victor/shared`, `@victor/core`, `@victor/desktop`, `@victor/windows-agent`, `@victor/web`)
+
+## 2026-12-25 — Operation Genesis Mission 04: Native LLM Tool Calling
+- **Modified/Added Files:** `packages/core/src/model/{provider.interface,gemini.provider,openai-compatible.provider,model-router}.ts`, `apps/web/src/lib/victor/tool-orchestrator.ts`, `apps/web/src/app/api/victor/chat/route.ts`, `apps/web/test/native-tool-calling.test.ts`.
+- **Verification Results:**
+  - `npm run type-check`: **PASS** (4/4 packages)
+  - `npm test`: **PASS** (**240/240** tests across 41 suites: `@victor/windows-agent` 5/5, `@victor/core` 191/191, `@victor/web` 44/44 across 12 suites)
+  - `npm run lint`: **PASS** (`No ESLint warnings or errors`)
+  - `npm run build`: **PASS** (5/5 packages)
+
 
 ## 2026-12-25 — Final Blocker Resolution & Production Acceptance Verification
 - **Skill Discovery & Execution Engine (`skill-engine.ts`, `/api/victor/studio`, `/api/victor/import`):** Wired `discoverRepoSkills()` and `executeRegisteredSkill()` so `UNPDF`, `docx-reader`, `xlsx-analyzer`, `csv-analyzer`, `web-research`, `email-composer`, and `task-manager` are discovered from `skills/*/SKILL.md` and executed on real payloads (`test/skills-execution.test.ts`: `3/3` passed; total monorepo tests: **228/228 passed**).

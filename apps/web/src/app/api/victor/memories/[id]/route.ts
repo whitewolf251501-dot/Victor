@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { MemoryManager } from '@victor/core';
-import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core';
 import {
   type MemoryCategory,
   type MemoryImportance,
@@ -113,11 +113,29 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     const memoryManager = new MemoryManager(supabase, user.id);
-    const updated = await memoryManager.update(id, {
+    const updateChanges: Parameters<MemoryManager['update']>[1] = {
       content: body.content,
       category: body.category,
       importance: body.importance,
-    });
+    };
+
+    if (body.content !== undefined) {
+      const embedder = await createUserEmbeddingService(supabase, user.id);
+      const emb = embedder.isConfigured()
+        ? await embedder.embedText(body.content).catch(() => null)
+        : null;
+      if (emb) {
+        updateChanges.embedding = emb.vector;
+        updateChanges.embeddingModel = emb.model;
+        updateChanges.embeddingVersion = emb.version;
+      } else {
+        updateChanges.embedding = null;
+        updateChanges.embeddingModel = null;
+        updateChanges.embeddingVersion = null;
+      }
+    }
+
+    const updated = await memoryManager.update(id, updateChanges);
 
     return NextResponse.json({ memory: updated });
   } catch (err: unknown) {

@@ -138,8 +138,6 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 
   <script>
-    const { ipcRenderer } = require('electron');
-
     // 1. Scene, Camera & Renderer
     const canvas = document.getElementById('three-canvas');
     const bubble = document.getElementById('bubble');
@@ -304,7 +302,7 @@
         // Double click detected -> Open Cockpit!
         clearTimeout(clickTimeout);
         clickTimeout = null;
-        ipcRenderer.send('open-cockpit');
+        window.victorDesktop?.openCockpit();
       } else {
         // Single click -> Toggle Voice Listening
         clickTimeout = setTimeout(() => {
