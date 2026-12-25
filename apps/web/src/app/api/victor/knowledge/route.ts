@@ -254,10 +254,7 @@ export async function PATCH(request: NextRequest) {
     const nextContent = typeof body.content === 'string' ? body.content.trim() : undefined;
 
     if (nextContent !== undefined && nextContent.length > 0) {
-      // Remove old chunks and document, then re-ingest so Victor's HybridRetriever adapts immediately
-      await supabase.from('knowledge_chunks').delete().eq('document_id', id).eq('owner_id', user.id);
-      await supabase.from('knowledge_documents').delete().eq('id', id).eq('owner_id', user.id);
-
+      // Atomic edit: ingest replacement FIRST so any failure keeps old doc and chunks intact.
       const embedder = await createUserEmbeddingService(supabase, user.id);
       const ingestor = new KnowledgeIngestor(supabase as any);
       const updatedDoc = await ingestor.ingestDocument({
@@ -268,6 +265,44 @@ export async function PATCH(request: NextRequest) {
         mimeType: existing.mime_type || 'text/plain',
         embedder: embedder.isConfigured() ? embedder : undefined,
       });
+
+      if (updatedDoc.id === id) {
+        // Content hash matched existing doc — update title in place without deleting chunks
+        if (nextTitle !== existing.title) {
+          const { error: titleErr } = await supabase
+            .from('knowledge_documents')
+            .update({ title: nextTitle, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .eq('owner_id', user.id);
+          if (titleErr) {
+            return NextResponse.json({ error: titleErr.message }, { status: 500 });
+          }
+          updatedDoc.title = nextTitle;
+        }
+        return NextResponse.json({
+          updated: true,
+          reindexed: false,
+          document: updatedDoc,
+        });
+      }
+
+      // Replacement doc committed cleanly — now safe to remove old chunks and document
+      const { error: delChunkErr } = await supabase
+        .from('knowledge_chunks')
+        .delete()
+        .eq('document_id', id)
+        .eq('owner_id', user.id);
+      if (delChunkErr) {
+        return NextResponse.json({ error: delChunkErr.message }, { status: 500 });
+      }
+      const { error: delDocErr } = await supabase
+        .from('knowledge_documents')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', user.id);
+      if (delDocErr) {
+        return NextResponse.json({ error: delDocErr.message }, { status: 500 });
+      }
 
       return NextResponse.json({
         updated: true,

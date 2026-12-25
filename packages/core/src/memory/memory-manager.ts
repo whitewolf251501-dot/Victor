@@ -36,6 +36,9 @@ export interface MemoryChanges {
   category?: MemoryCategory;
   importance?: MemoryImportance;
   confidence?: number;
+  embedding?: number[] | null;
+  embeddingModel?: string | null;
+  embeddingVersion?: string | null;
 }
 
 const MEMORY_SELECT_FIELDS =
@@ -231,6 +234,21 @@ export class MemoryManager {
         throw new Error('Memory content cannot be empty.');
       }
       updatePayload.content = SecretSanitizer.sanitizeString(trimmed);
+
+      // Refresh embedding if supplied; otherwise clear stale vector/metadata on content change
+      if (changes.embedding && changes.embedding.length > 0) {
+        updatePayload.embedding = changes.embedding;
+        updatePayload.embedding_model = changes.embeddingModel ?? null;
+        updatePayload.embedding_version = changes.embeddingVersion ?? null;
+      } else {
+        updatePayload.embedding = null;
+        updatePayload.embedding_model = null;
+        updatePayload.embedding_version = null;
+      }
+    } else if (changes.embedding !== undefined) {
+      updatePayload.embedding = changes.embedding;
+      if (changes.embeddingModel !== undefined) updatePayload.embedding_model = changes.embeddingModel;
+      if (changes.embeddingVersion !== undefined) updatePayload.embedding_version = changes.embeddingVersion;
     }
 
     if (changes.category !== undefined) {
@@ -251,13 +269,26 @@ export class MemoryManager {
       updatePayload.confidence = Math.max(0, Math.min(1, changes.confidence));
     }
 
-    const { data, error } = await this.supabase
+    let { data, error } = await this.supabase
       .from('memories')
       .update(updatePayload)
       .eq('id', id)
       .eq('owner_id', this.ownerId)
       .select(MEMORY_SELECT_FIELDS)
       .single();
+
+    if (error && error.message?.toLowerCase().includes('embedding') && 'embedding' in updatePayload) {
+      delete updatePayload.embedding;
+      const retry = await this.supabase
+        .from('memories')
+        .update(updatePayload)
+        .eq('id', id)
+        .eq('owner_id', this.ownerId)
+        .select(MEMORY_SELECT_FIELDS)
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error || !data) {
       throw new Error(
