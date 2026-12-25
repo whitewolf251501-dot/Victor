@@ -3,6 +3,7 @@ import type { CapabilityId, MemoryCategory, MemoryImportance } from '@victor/sha
 import { MemoryManager } from '../memory/memory-manager';
 import { ConversationManager } from '../conversation/conversation-manager';
 import { HybridRetriever } from '../memory/hybrid-retriever';
+import { ProductivityManager } from '../productivity/productivity-manager';
 import { BUILTIN_CAPABILITIES } from './builtin-capabilities';
 import { executeWebSearch } from './adapters/web-search.adapter';
 import { webFetchAdapter } from './adapters/web-fetch.adapter';
@@ -211,43 +212,108 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
   },
 
-  // L1: Plan Task (Persists real task row in Supabase when DB session provided)
+  // L1: Plan Task (Single source of truth: productivity_items via ProductivityManager)
   {
     capabilityId: 'vic.task.plan' as CapabilityId,
-    version: '1.0.0',
+    version: '2.0.0',
     execute: async (params, context) => {
       const { supabase, ownerId } = requireSupabaseContext(context);
-      const goal = String(params.goal ?? '').trim();
-      if (!goal) {
-        throw new Error('Task goal cannot be empty.');
+      const title = String(params.title ?? params.goal ?? '').trim();
+      if (!title) {
+        throw new Error('Task title/goal cannot be empty.');
       }
-      const { data, error } = await supabase
-        .from('tasks')
-        .insert({
-          owner_id: ownerId,
-          description: goal,
-          state: 'planned',
-        })
-        .select('id, description, state, created_at')
-        .single();
+      const rawPriority = String(params.priority ?? 'medium');
+      const priority = (rawPriority === 'low' || rawPriority === 'high' ? rawPriority : 'medium') as 'low' | 'medium' | 'high';
+      const manager = new ProductivityManager(supabase, ownerId);
+      const created = await manager.createItem({
+        kind: 'task',
+        title,
+        notes: typeof params.notes === 'string' ? params.notes : typeof params.description === 'string' ? params.description : '',
+        priority,
+        dueAt: typeof params.dueAt === 'string' ? params.dueAt : undefined,
+        projectTag: typeof params.projectTag === 'string' ? params.projectTag : undefined,
+      });
 
-      if (error || !data) {
-        throw new Error(`Failed to persist task plan: ${error?.message ?? 'Unknown DB error'}`);
+      const { data: verified, error: verifyErr } = await supabase
+        .from('productivity_items')
+        .select('id, owner_id, title, state')
+        .eq('id', created.id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (verifyErr || !verified || verified.id !== created.id) {
+        throw new Error('Task persistence verification failed.');
       }
 
       return {
         data: {
-          taskId: data.id,
-          goal: data.description,
-          state: data.state,
-          staged: true,
-          executed: false,
-          createdAt: data.created_at,
+          taskId: created.id,
+          title: created.title,
+          goal: created.title,
+          state: created.state,
+          verified: true,
+          createdAt: created.createdAt,
         },
         evidence: {
           verified: true,
           verificationLevel: 'deterministic',
-          verifier: 'SupabaseTasks',
+          verifier: 'ProductivityItemsReadBack',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 3 }),
+  },
+
+  // L3: Delete Task (Requires explicit owner approval via AuthorityEngine; owner-scoped + read-back verified)
+  {
+    capabilityId: 'vic.task.delete' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const taskId = String(params.taskId ?? params.id ?? '').trim();
+      if (!taskId) {
+        throw new Error('taskId is required to delete a task.');
+      }
+
+      const { data: existing, error: fetchErr } = await supabase
+        .from('productivity_items')
+        .select('id, owner_id, title')
+        .eq('id', taskId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        throw new Error(`Failed to verify task ownership: ${fetchErr.message}`);
+      }
+      if (!existing) {
+        throw new Error(`Task '${taskId}' not found or not owned by requester.`);
+      }
+
+      const manager = new ProductivityManager(supabase, ownerId);
+      await manager.deleteItem(taskId);
+
+      const { data: afterDelete } = await supabase
+        .from('productivity_items')
+        .select('id')
+        .eq('id', taskId)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (afterDelete) {
+        throw new Error(`Task '${taskId}' delete verification failed: row still exists.`);
+      }
+
+      return {
+        data: {
+          taskId,
+          title: existing.title,
+          deleted: true,
+          verified: true,
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'ProductivityItemsReadBack',
         },
       };
     },
