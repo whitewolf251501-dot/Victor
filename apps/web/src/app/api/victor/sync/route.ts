@@ -7,7 +7,7 @@ import {
   DEVICE_FORM_FACTOR_PROFILES,
   type VictorPreferencesContract,
 } from '@victor/shared';
-import { DEFAULT_STUDIO_STATE, normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config';
+import { loadStudioState } from '@/lib/victor/studio-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,9 +25,9 @@ export async function GET(request: NextRequest) {
     }
 
     const rawPrefs = (user.user_metadata?.victor_preferences ?? {}) as Partial<VictorPreferencesContract>;
-    const rawStudio = (user.user_metadata?.victor_studio ?? DEFAULT_STUDIO_STATE) as Partial<VictorStudioState>;
 
-    const [devicesRes, convsRes, productivityItems] = await Promise.all([
+    const [studioState, devicesRes, convsRes, productivityItems] = await Promise.all([
+      loadStudioState(supabase, user),
       supabase
         .from('devices')
         .select('id, name, type, status, last_seen')
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       syncVersion: '2026.12.1',
       ownerId: user.id,
       preferences: normalizePreferencesContract(rawPrefs, rawPrefs),
-      studio: normalizeStudioState(rawStudio, DEFAULT_STUDIO_STATE),
+      studio: studioState,
       devices: devicesRes.data ?? [],
       recentConversations: convsRes.data ?? [],
       productivityMetrics: computeProgressMetrics(productivityItems),

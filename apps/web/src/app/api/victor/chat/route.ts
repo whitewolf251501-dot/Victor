@@ -16,6 +16,7 @@ import {
   CapabilityInvoker,
   AuthorityEngine,
 } from '@victor/core';
+import { loadStudioState } from '@/lib/victor/studio-store';
 import {
   authenticateRequest,
   resolveUserIntelligenceDeps,
@@ -960,9 +961,10 @@ export async function POST(request: NextRequest) {
           const savedPrefs = user.user_metadata?.victor_preferences as
             | Partial<VictorPreferencesContract>
             | undefined;
+          const studioState = await loadStudioState(supabase, user);
           const customSkills = (
-            user.user_metadata?.victor_studio as { uiSettings?: { customSkills?: any[] } } | undefined
-          )?.uiSettings?.customSkills;
+            studioState?.uiSettings as { customSkills?: any[] } | undefined
+          )?.customSkills;
 
           const assembled = await assembleIntelligenceContext({
             supabase,
