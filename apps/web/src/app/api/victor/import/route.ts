@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { KnowledgeIngestor, parseUploadedDocument } from '@victor/core'
 import { authenticateRequest, createUserEmbeddingService } from '@/lib/victor/gateway-core'
-import { DEFAULT_STUDIO_STATE, normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config'
+import { normalizeStudioState } from '@/lib/victor/studio-config'
+import { loadStudioState, saveStudioState } from '@/lib/victor/studio-store'
 import { extractPdfFirstJpegBase64, extractZipEntries } from '@/lib/victor/zip-bundle'
 import { parseSkillMarkdown } from '@/lib/victor/skill-parser'
 import { executeRegisteredSkill } from '@/lib/victor/skill-engine'
@@ -134,8 +135,7 @@ export async function POST(request: NextRequest) {
 
     const embedder = await createUserEmbeddingService(supabase, user.id)
     const ingestor = new KnowledgeIngestor(supabase as any)
-    const storedStudio = (user.user_metadata?.victor_studio ?? null) as Partial<VictorStudioState> | null
-    const studio = normalizeStudioState(storedStudio, DEFAULT_STUDIO_STATE)
+    const studio = await loadStudioState(supabase, user)
     const uiSettings = { ...(studio.uiSettings ?? {}) } as Record<string, any>
     const customSkills: any[] = Array.isArray(uiSettings.customSkills) ? [...uiSettings.customSkills] : []
     const customTools: any[] = Array.isArray(uiSettings.customTools) ? [...uiSettings.customTools] : []
@@ -265,9 +265,7 @@ export async function POST(request: NextRequest) {
         },
         studio,
       )
-      await supabase.auth.updateUser({
-        data: { victor_studio: nextStudio },
-      })
+      await saveStudioState(supabase, user.id, nextStudio)
     }
 
     const importedCount = results.filter((r) => r.status === 'imported').length

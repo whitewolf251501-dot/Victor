@@ -9,7 +9,8 @@ import {
   type PackVerificationContext,
 } from '@victor/core'
 import { authenticateRequest, loadUserApiSettings } from '@/lib/victor/gateway-core'
-import { DEFAULT_STUDIO_STATE, normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config'
+import { normalizeStudioState, type VictorStudioState } from '@/lib/victor/studio-config'
+import { loadStudioState, saveStudioState } from '@/lib/victor/studio-store'
 import { extractZipEntries } from '@/lib/victor/zip-bundle'
 
 export const dynamic = 'force-dynamic'
@@ -46,12 +47,14 @@ async function buildLiveVerificationContext(
   }
 }
 
-function loadManagerFromUser(user: { user_metadata?: Record<string, any> }): {
+async function loadManagerFromUser(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: { id: string; user_metadata?: Record<string, any> },
+): Promise<{
   studio: VictorStudioState
   manager: PowerPackManager
-} {
-  const storedStudio = (user.user_metadata?.victor_studio ?? null) as Partial<VictorStudioState> | null
-  const studio = normalizeStudioState(storedStudio, DEFAULT_STUDIO_STATE)
+}> {
+  const studio = await loadStudioState(supabase, user)
   const savedPacks = Array.isArray(studio.uiSettings?.powerPacks)
     ? (studio.uiSettings.powerPacks as InstalledPackState[])
     : []
@@ -60,6 +63,7 @@ function loadManagerFromUser(user: { user_metadata?: Record<string, any> }): {
 
 async function saveManagerToUser(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  ownerId: string,
   studio: VictorStudioState,
   manager: PowerPackManager,
 ) {
@@ -72,9 +76,7 @@ async function saveManagerToUser(
     },
     studio,
   )
-  await supabase.auth.updateUser({
-    data: { victor_studio: nextStudio },
-  })
+  await saveStudioState(supabase, ownerId, nextStudio)
 }
 
 export async function GET(request: NextRequest) {
@@ -85,7 +87,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { manager } = loadManagerFromUser(user)
+    const { manager } = await loadManagerFromUser(supabase, user)
     const ctx = await buildLiveVerificationContext(supabase, user.id)
     const packs = manager.verifyAll(ctx)
     return NextResponse.json({ packs })
@@ -103,7 +105,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { studio, manager } = loadManagerFromUser(user)
+    const { studio, manager } = await loadManagerFromUser(supabase, user)
     const ctx = await buildLiveVerificationContext(supabase, user.id)
     const contentType = request.headers.get('content-type') ?? ''
 
@@ -133,7 +135,7 @@ export async function POST(request: NextRequest) {
       const manifest = validatePackManifest(rawManifest)
       const installed = manager.installOrUpdate(manifest)
       const verified = manager.verifyPack(installed.manifest.id, ctx)
-      await saveManagerToUser(supabase, studio, manager)
+      await saveManagerToUser(supabase, user.id, studio, manager)
 
       return NextResponse.json({ pack: verified, packs: manager.verifyAll(ctx) })
     }
@@ -162,7 +164,7 @@ export async function POST(request: NextRequest) {
     }
 
     const packs = manager.verifyAll(ctx)
-    await saveManagerToUser(supabase, studio, manager)
+    await saveManagerToUser(supabase, user.id, studio, manager)
     return NextResponse.json({ packs })
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Power Pack operation failed.'
