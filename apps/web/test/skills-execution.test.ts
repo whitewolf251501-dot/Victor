@@ -158,11 +158,12 @@ trailer << /Root 1 0 R >>
     assert.equal(taskMissingTitle.ok, false);
     assert.equal(taskMissingTitle.status, 'error');
 
-    const taskOk = await executeRegisteredSkill({
+    // task-manager MUST fail closed without real DB context (never fabricate ok: true)
+    const taskNoDb = await executeRegisteredSkill({
       skillName: 'task-manager',
       title: 'Verify physical phone alarms',
     });
-    assert.equal(taskOk.ok, true);
-    assert.equal(taskOk.status, 'completed');
+    assert.equal(taskNoDb.ok, false);
+    assert.equal(taskNoDb.status, 'error');
   });
 });

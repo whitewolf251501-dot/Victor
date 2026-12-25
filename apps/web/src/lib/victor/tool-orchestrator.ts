@@ -21,7 +21,7 @@ import type {
   ModelRoutingMetrics,
   OwnerId,
 } from '@victor/shared';
-import { executeRegisteredSkill, type DiscoveredSkill } from './skill-engine';
+import { executeRegisteredSkill, normalizeDueDateToIST, type DiscoveredSkill } from './skill-engine';
 
 export const DEVICE_EXECUTION_CAPABILITIES = new Set<string>([
   'vic.app.launch',
@@ -290,14 +290,14 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
     actionName: 'Create Task',
     declaration: {
       name: 'vic_task_plan',
-      description: 'Create and persist a task in the owner database (productivity_items). ALWAYS call this before confirming a task was added.',
+      description: 'Create and persist a task in the owner database (productivity_items). Due dates are interpreted in Asia/Kolkata (IST). ALWAYS call this before confirming a task was added.',
       parameters: {
         type: 'object',
         properties: {
           title: { type: 'string', description: 'Task title.' },
           description: { type: 'string', description: 'Optional task notes.' },
-          priority: { type: 'string', description: 'low, medium, high, or urgent.' },
-          dueAt: { type: 'string', description: 'Optional ISO date/timestamp string.' },
+          priority: { type: 'string', description: 'low, medium, or high.' },
+          dueAt: { type: 'string', description: 'Optional due date in IST (YYYY-MM-DD, YYYY-MM-DD HH:mm, or ISO-8601).' },
           projectTag: { type: 'string', description: 'Optional category or project tag.' },
         },
         required: ['title'],
@@ -316,6 +316,104 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
           projectTag: optionalString(args, 'projectTag'),
         },
       };
+    },
+  },
+  {
+    capabilityId: 'vic.task.list',
+    actionName: 'List Tasks',
+    declaration: {
+      name: 'vic_task_list',
+      description: 'List the owner tasks from productivity_items (due dates shown in Asia/Kolkata IST).',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectTag: { type: 'string', description: 'Optional project/category filter.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => ({ ok: true, params: { projectTag: optionalString(args, 'projectTag') } }),
+  },
+  {
+    capabilityId: 'vic.task.update',
+    actionName: 'Update Task',
+    declaration: {
+      name: 'vic_task_update',
+      description: 'Update an existing owner task in productivity_items (owner-scoped, IST due dates, verified read-back). If multiple tasks match the title, ask the owner which one.',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'Exact task ID (preferred).' },
+          query: { type: 'string', description: 'Task title/keywords if taskId is not known.' },
+          title: { type: 'string', description: 'New task title (only when taskId is provided).' },
+          notes: { type: 'string', description: 'Updated notes.' },
+          priority: { type: 'string', description: 'low, medium, or high.' },
+          dueAt: { type: 'string', description: 'New due date in IST (YYYY-MM-DD, YYYY-MM-DD HH:mm, or ISO-8601).' },
+          state: { type: 'string', description: 'planned, in_progress, or completed.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => {
+      const taskId = optionalString(args, 'taskId');
+      const query = optionalString(args, 'query');
+      if (!taskId && !query) return { ok: false, error: 'Task update requires "taskId" or "query".' };
+      return {
+        ok: true,
+        params: {
+          taskId,
+          query,
+          title: optionalString(args, 'title'),
+          notes: optionalString(args, 'notes'),
+          priority: optionalString(args, 'priority'),
+          dueAt: optionalString(args, 'dueAt'),
+          state: optionalString(args, 'state'),
+        },
+      };
+    },
+  },
+  {
+    capabilityId: 'vic.task.complete',
+    actionName: 'Complete Task',
+    declaration: {
+      name: 'vic_task_complete',
+      description: 'Mark an owner task as completed in productivity_items (verified read-back). If multiple tasks match, ask the owner which one.',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'Exact task ID (preferred).' },
+          title: { type: 'string', description: 'Task title to match if taskId is not known.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => {
+      const taskId = optionalString(args, 'taskId');
+      const title = optionalString(args, 'title');
+      if (!taskId && !title) return { ok: false, error: 'Task completion requires "taskId" or "title".' };
+      return { ok: true, params: { taskId, title } };
+    },
+  },
+  {
+    capabilityId: 'vic.task.delete',
+    actionName: 'Delete Task',
+    declaration: {
+      name: 'vic_task_delete',
+      description: 'Request deletion of an owner task (L3 approval REQUIRED — never deletes immediately without owner confirmation).',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'Exact task ID (preferred).' },
+          title: { type: 'string', description: 'Task title to match if taskId is not known.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => {
+      const taskId = optionalString(args, 'taskId');
+      const title = optionalString(args, 'title');
+      if (!taskId && !title) return { ok: false, error: 'Task delete requires "taskId" or "title".' };
+      return { ok: true, params: { taskId, title } };
     },
   },
   {
@@ -422,8 +520,15 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
         type: 'object',
         properties: {
           skillName: { type: 'string', description: 'Exact registered skill name.' },
-          query: { type: 'string', description: 'Query parameter for web-research.' },
+          action: { type: 'string', description: 'Action for task-manager: create, list, update, complete, or delete.' },
+          taskId: { type: 'string', description: 'Exact task ID for task-manager.' },
+          query: { type: 'string', description: 'Query parameter for web-research or task lookup.' },
           title: { type: 'string', description: 'Task title for task-manager.' },
+          notes: { type: 'string', description: 'Optional task notes.' },
+          priority: { type: 'string', description: 'low, medium, or high.' },
+          dueAt: { type: 'string', description: 'Optional IST due date (YYYY-MM-DD, YYYY-MM-DD HH:mm, or ISO-8601).' },
+          state: { type: 'string', description: 'planned, in_progress, or completed.' },
+          projectTag: { type: 'string', description: 'Optional project/category tag.' },
           recipient: { type: 'string', description: 'Recipient email for email-composer.' },
           subject: { type: 'string', description: 'Subject for email-composer.' },
           body: { type: 'string', description: 'Body for email-composer.' },
@@ -438,8 +543,15 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
         ok: true,
         params: {
           skillName,
+          action: optionalString(args, 'action'),
+          taskId: optionalString(args, 'taskId'),
           query: optionalString(args, 'query'),
           title: optionalString(args, 'title'),
+          notes: optionalString(args, 'notes'),
+          priority: optionalString(args, 'priority'),
+          dueAt: optionalString(args, 'dueAt'),
+          state: optionalString(args, 'state'),
+          projectTag: optionalString(args, 'projectTag'),
           recipient: optionalString(args, 'recipient'),
           subject: optionalString(args, 'subject'),
           body: optionalString(args, 'body'),
@@ -694,22 +806,28 @@ export async function runToolOrchestratedChat(params: {
         continue;
       }
 
-      // Direct verified DB execution for task creation (productivity_items)
+      // Direct verified DB execution for task creation (productivity_items, IST due dates)
       if (spec.capabilityId === 'vic.task.plan' && productivityManager && supabase) {
         try {
           const rawPriority = String(validation.params.priority || 'medium');
           const priority = (rawPriority === 'low' || rawPriority === 'high' ? rawPriority : 'medium') as 'low' | 'medium' | 'high';
+          const dueParsed = normalizeDueDateToIST(validation.params.dueAt ? String(validation.params.dueAt) : undefined);
+          if (dueParsed.error) {
+            toolExecutions.push({ toolName: call.name, capabilityId: spec.capabilityId, status: 'error', durationMs: Date.now() - callStart, error: dueParsed.error });
+            stepObservations.push(`Tool "${call.name}" failed: ${dueParsed.error}`);
+            continue;
+          }
           const created = await productivityManager.createItem({
             kind: 'task',
             title: String(validation.params.title),
             notes: String(validation.params.description || ''),
             priority,
-            dueAt: validation.params.dueAt ? String(validation.params.dueAt) : undefined,
+            dueAt: dueParsed.iso,
             projectTag: validation.params.projectTag ? String(validation.params.projectTag) : undefined,
           });
           const { data: verified } = await supabase
             .from('productivity_items')
-            .select('id, title, state')
+            .select('id, title, state, due_at')
             .eq('id', created.id)
             .eq('owner_id', ownerId)
             .maybeSingle();
@@ -722,13 +840,88 @@ export async function runToolOrchestratedChat(params: {
             error: ok ? undefined : 'Read-back verification failed.',
           });
           stepObservations.push(
-            `Tool "${call.name}" result: ${JSON.stringify({ verified: ok, id: created.id, title: verified?.title, state: verified?.state })}`
+            `Tool "${call.name}" result: ${JSON.stringify({ verified: ok, id: created.id, title: verified?.title, state: verified?.state, dueAt: verified?.due_at ?? null, dueAtIst: dueParsed.ist ?? null })}`
           );
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           toolExecutions.push({ toolName: call.name, capabilityId: spec.capabilityId, status: 'error', durationMs: Date.now() - callStart, error: msg });
           stepObservations.push(`Tool "${call.name}" failed: ${msg}`);
         }
+        continue;
+      }
+
+      // Direct verified DB execution for task list / update / complete / delete (delegates to real task-manager skill)
+      if (
+        spec.capabilityId === 'vic.task.list' ||
+        spec.capabilityId === 'vic.task.update' ||
+        spec.capabilityId === 'vic.task.complete' ||
+        spec.capabilityId === 'vic.task.delete'
+      ) {
+        const tmAction =
+          spec.capabilityId === 'vic.task.list'
+            ? 'list'
+            : spec.capabilityId === 'vic.task.update'
+              ? 'update'
+              : spec.capabilityId === 'vic.task.complete'
+                ? 'complete'
+                : 'delete';
+
+        const tmRes = await executeRegisteredSkill({
+          skillName: 'task-manager',
+          action: tmAction,
+          taskId: validation.params.taskId as string | undefined,
+          query: validation.params.query as string | undefined,
+          title: validation.params.title as string | undefined,
+          notes: validation.params.notes as string | undefined,
+          priority: validation.params.priority as string | undefined,
+          dueAt: validation.params.dueAt as string | undefined,
+          state: validation.params.state as string | undefined,
+          projectTag: validation.params.projectTag as string | undefined,
+          supabase,
+          ownerId,
+          productivityManager,
+          authorityEngine,
+          customSkills,
+          // NEVER pass any model-supplied approvalToken for delete!
+        });
+
+        if (tmRes.status === 'approval_required') {
+          const targetId = String(tmRes.output?.taskId ?? validation.params.taskId ?? '');
+          const targetTitle = String(tmRes.output?.title ?? validation.params.title ?? 'task');
+          const pendingAction: PendingActionPayload = {
+            token: tmRes.approvalToken ?? '',
+            capabilityId: 'vic.task.delete',
+            actionName: `Delete Task: ${targetTitle}`,
+            params: { taskId: targetId, title: targetTitle },
+          };
+          toolExecutions.push({
+            toolName: call.name,
+            capabilityId: 'vic.task.delete',
+            status: 'approval_required',
+            durationMs: Date.now() - callStart,
+          });
+          return {
+            response: `Delete task "${targetTitle}" requires your explicit confirmation. Reply 'yes' or tap Approve to confirm, or 'no' to cancel.`,
+            outcomeType: 'approval_required',
+            metrics: lastMetrics,
+            approvalToken: tmRes.approvalToken,
+            pendingAction,
+            toolExecutions,
+          };
+        }
+
+        toolExecutions.push({
+          toolName: call.name,
+          capabilityId: spec.capabilityId,
+          status: tmRes.ok ? 'completed' : 'error',
+          durationMs: Date.now() - callStart,
+          error: tmRes.error,
+        });
+        stepObservations.push(
+          tmRes.ok
+            ? `Tool "${call.name}" result: ${JSON.stringify(tmRes.output ?? {})}`
+            : `Tool "${call.name}" status=${tmRes.status}: ${tmRes.error || 'Unknown error'}${tmRes.output ? ` ${JSON.stringify(tmRes.output)}` : ''}`
+        );
         continue;
       }
 
@@ -770,16 +963,53 @@ export async function runToolOrchestratedChat(params: {
         const skillResult = await withTimeout(
           executeRegisteredSkill({
             skillName,
+            action: validation.params.action as string | undefined,
+            taskId: validation.params.taskId as string | undefined,
             query: validation.params.query as string | undefined,
             title: validation.params.title as string | undefined,
+            notes: validation.params.notes as string | undefined,
+            priority: validation.params.priority as string | undefined,
+            dueAt: validation.params.dueAt as string | undefined,
+            state: validation.params.state as string | undefined,
+            projectTag: validation.params.projectTag as string | undefined,
             recipient: validation.params.recipient as string | undefined,
             subject: validation.params.subject as string | undefined,
             body: validation.params.body as string | undefined,
             customSkills,
+            supabase,
+            ownerId,
+            productivityManager,
+            authorityEngine,
+            // NEVER forward any model-supplied approvalToken!
           }),
           toolTimeoutMs,
           skillName
         );
+
+        if (skillResult.status === 'approval_required' && skillName.toLowerCase() === 'task-manager') {
+          const targetId = String(skillResult.output?.taskId ?? validation.params.taskId ?? '');
+          const targetTitle = String(skillResult.output?.title ?? validation.params.title ?? 'task');
+          const pendingAction: PendingActionPayload = {
+            token: skillResult.approvalToken ?? '',
+            capabilityId: 'vic.task.delete',
+            actionName: `Delete Task: ${targetTitle}`,
+            params: { taskId: targetId, title: targetTitle },
+          };
+          toolExecutions.push({
+            toolName: call.name,
+            capabilityId: 'vic.task.delete',
+            status: 'approval_required',
+            durationMs: Date.now() - callStart,
+          });
+          return {
+            response: `Delete task "${targetTitle}" requires your explicit confirmation. Reply 'yes' or tap Approve to confirm, or 'no' to cancel.`,
+            outcomeType: 'approval_required',
+            metrics: lastMetrics,
+            approvalToken: skillResult.approvalToken,
+            pendingAction,
+            toolExecutions,
+          };
+        }
 
         toolExecutions.push({
           toolName: call.name,
@@ -791,7 +1021,7 @@ export async function runToolOrchestratedChat(params: {
         stepObservations.push(
           skillResult.ok
             ? wrapUntrustedToolData(call.name, skillResult.output ?? {})
-            : `Skill "${skillName}" failed: ${skillResult.error || 'Unknown error'}`
+            : `Skill "${skillName}" status=${skillResult.status}: ${skillResult.error || 'Unknown error'}${skillResult.output ? ` ${JSON.stringify(skillResult.output)}` : ''}`
         );
         continue;
       }

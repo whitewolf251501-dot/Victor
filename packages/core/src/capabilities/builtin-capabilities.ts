@@ -286,6 +286,17 @@ export const BUILTIN_CAPABILITIES: CapabilityDefinition[] = [
     riskClassification: 'irreversible',
     verificationRequired: true,
   },
+  {
+    id: 'vic.task.delete' as CapabilityId,
+    name: 'Delete Task',
+    description: 'Permanently delete an owner task from productivity_items (requires explicit owner approval)',
+    authorityLevel: 3,
+    target: 'cloud',
+    status: 'available',
+    category: 'task',
+    riskClassification: 'irreversible',
+    verificationRequired: true,
+  },
 
   // L4 — Restricted (never execute)
   {
