@@ -26,6 +26,7 @@ import {
   buildGatewayCorsHeaders,
   enforceRouteRateLimit,
   isCorsOriginAllowed,
+  isSimpleGreetingOrSmallTalk,
 } from '@/lib/victor/gateway-core';
 import {
   runToolOrchestratedChat,
@@ -1010,28 +1011,42 @@ export async function POST(request: NextRequest) {
                 let streamFallbackUsed = false;
                 try {
                   controller.enqueue(encoder.encode(': connected\n\n'));
-                  const orchestrated = await runToolOrchestratedChat({
-                    modelRouter,
-                    messages: assembled.messages,
-                    systemPrompt: assembled.systemPrompt,
-                    ownerId: user.id,
-                    deviceId: resolvedDeviceId,
-                    conversationId: conversation.id,
-                    identityContext,
-                    authorityEngine,
-                    capabilityInvoker,
-                    registry,
-                    customSkills,
-                    supabase,
-                    memoryManager,
-                    productivityManager,
-                    signal: request.signal,
-                  });
+                  const useFastCasual =
+                    !imageAttachment && isSimpleGreetingOrSmallTalk(message.trim());
+                  let orchestrated: Awaited<ReturnType<typeof runToolOrchestratedChat>> | null = null;
+                  if (useFastCasual) {
+                    const quick = await modelRouter.generateResponse(
+                      assembled.messages,
+                      assembled.systemPrompt
+                    );
+                    fullReply = quick.content?.trim() || `Hey ${ownerName}, I'm here and ready.`;
+                    streamModel = quick.metrics?.model;
+                    streamProvider = quick.metrics?.provider;
+                    streamFallbackUsed = Boolean(quick.metrics?.fallbackUsed);
+                  } else {
+                    orchestrated = await runToolOrchestratedChat({
+                      modelRouter,
+                      messages: assembled.messages,
+                      systemPrompt: assembled.systemPrompt,
+                      ownerId: user.id,
+                      deviceId: resolvedDeviceId,
+                      conversationId: conversation.id,
+                      identityContext,
+                      authorityEngine,
+                      capabilityInvoker,
+                      registry,
+                      customSkills,
+                      supabase,
+                      memoryManager,
+                      productivityManager,
+                      signal: request.signal,
+                    });
 
-                  fullReply = orchestrated.response || `Standing by, ${ownerName}.`;
-                  streamModel = orchestrated.metrics?.model;
-                  streamProvider = orchestrated.metrics?.provider;
-                  streamFallbackUsed = Boolean(orchestrated.metrics?.fallbackUsed);
+                    fullReply = orchestrated.response || `Standing by, ${ownerName}.`;
+                    streamModel = orchestrated.metrics?.model;
+                    streamProvider = orchestrated.metrics?.provider;
+                    streamFallbackUsed = Boolean(orchestrated.metrics?.fallbackUsed);
+                  }
 
                   if (fullReply) {
                     const sentences = fullReply.match(/[^.!?\n]+[.!?\n]*/g) ?? [fullReply];
@@ -1086,11 +1101,11 @@ export async function POST(request: NextRequest) {
                       `data: ${JSON.stringify({
                         done: true,
                         response: fullReply,
-                        outcomeType: orchestrated.outcomeType,
-                        toolExecutions: orchestrated.toolExecutions,
-                        approvalToken: orchestrated.approvalToken,
-                        pendingAction: orchestrated.pendingAction,
-                        action: orchestrated.action,
+                        outcomeType: orchestrated?.outcomeType ?? 'conversation',
+                        toolExecutions: orchestrated?.toolExecutions,
+                        approvalToken: orchestrated?.approvalToken,
+                        pendingAction: orchestrated?.pendingAction,
+                        action: orchestrated?.action,
                         conversationId: conversation.id,
                         messageId: savedAssistant.id,
                         memoriesCount: assembled.memoriesCount,

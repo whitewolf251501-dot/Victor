@@ -365,6 +365,19 @@ export function enforceRouteRateLimit(
   );
 }
 
+export function isSimpleGreetingOrSmallTalk(text: string): boolean {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/\[(?:current app|screen context|user personality directive):[^\]]*\]/gi, '')
+    .replace(/[^a-z0-9\s']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned.length > 48) return false;
+  return /^(?:hi+|he+y+|hello+|yo+|namaste|kem\s+cho|kya\s+haal(?:\s+hai)?|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you(?:\s+doing|\s+today)?|how's\s+it\s+going|what'?s\s+up|sup|thanks?|thank\s+you(?:\s+so\s+much)?|bye+|goodbye|see\s+ya|ok(?:ay)?|cool|nice|great)(?:\s+(?:victor|vic|buddy|bro|boss|man|there|how\s+are\s+you(?:\s+doing|\s+today)?|how's\s+it\s+going|what'?s\s+up|good\s+(?:morning|afternoon|evening|night)))*$/i.test(
+    cleaned
+  );
+}
+
 export async function assembleIntelligenceContext(params: {
   supabase: SupabaseClient;
   ownerId: string;
@@ -388,9 +401,11 @@ export async function assembleIntelligenceContext(params: {
   });
   const effectiveProjectTag = projectTag?.trim() || workingMemory.activeProject;
 
+  const fastCasual = !imageAttachment && isSimpleGreetingOrSmallTalk(query);
+
   let queryEmbedding: number[] | undefined;
   const wordCount = query.trim().split(/\s+/).filter(Boolean).length;
-  if (embedder?.isConfigured() && wordCount > 3) {
+  if (!fastCasual && embedder?.isConfigured() && wordCount > 4) {
     const emb = await Promise.race([
       embedder.embedText(query).catch(() => null),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
@@ -401,15 +416,17 @@ export async function assembleIntelligenceContext(params: {
   const retriever = new HybridRetriever(supabase);
   const convManager = new ConversationManager(supabase);
 
-  const [relevantMemories, knowledgeResults, latestSummary] = await Promise.all([
-    retrieveRelevantMemories(supabase, ownerId, query, 10, queryEmbedding, effectiveProjectTag),
-    retriever.searchKnowledge(ownerId, query, {
-      limit: 5,
-      queryEmbedding,
-      includeDocumentMetadata: true,
-    }),
-    convManager.getLatestSummary(conversationId, ownerId).catch(() => null),
-  ]);
+  const [relevantMemories, knowledgeResults, latestSummary] = fastCasual
+    ? [[], [], null]
+    : await Promise.all([
+        retrieveRelevantMemories(supabase, ownerId, query, 10, queryEmbedding, effectiveProjectTag),
+        retriever.searchKnowledge(ownerId, query, {
+          limit: 5,
+          queryEmbedding,
+          includeDocumentMetadata: true,
+        }),
+        convManager.getLatestSummary(conversationId, ownerId).catch(() => null),
+      ]);
 
   const citations = HybridRetriever.toCitations(knowledgeResults);
   const workingBlock = WorkingMemoryExtractor.formatBlock(workingMemory);

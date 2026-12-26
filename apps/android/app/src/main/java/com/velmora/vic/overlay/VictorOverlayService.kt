@@ -716,11 +716,13 @@ class VictorOverlayService : Service() {
         voiceInputManager.startListening(
             source = "overlay_voice",
             onPermissionNeeded = {
+                isInteracting = false
                 bubbleText?.text = "Microphone permission required."
                 setCompanionState(CompanionState.CONFUSED)
                 scheduleDismiss(3200)
             },
             onError = { msg ->
+                isInteracting = false
                 bubbleText?.text = msg
                 setCompanionState(CompanionState.ERROR, errorMessage = msg)
                 updateOverlayLayout()
