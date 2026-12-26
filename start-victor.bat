@@ -11,8 +11,13 @@ start "Victor Web & Gateway" cmd /k "npm run dev --workspace=apps/web"
 
 timeout /t 4 /nobreak >nul
 
-echo [2/2] Launching Desktop Frameless Floating Companion Overlay...
-if exist "D:\Velmora-Intelligence-Commander\package.json" (
+echo [2/2] Launching Victor Native Desktop Companion...
+if exist "%~dp0apps\desktop-companion\dist\victor-companion.exe" (
+    tasklist /FI "IMAGENAME eq victor-companion.exe" 2>NUL | find /I /N "victor-companion.exe">NUL
+    if errorlevel 1 (
+        start "" "%~dp0apps\desktop-companion\dist\victor-companion.exe"
+    )
+) else if exist "D:\Velmora-Intelligence-Commander\package.json" (
     cd /d "D:\Velmora-Intelligence-Commander"
     start "Victor Desktop Companion" cmd /k "npm run start"
 )

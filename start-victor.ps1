@@ -12,8 +12,21 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Ro
 
 Start-Sleep -Seconds 4
 
-Write-Host "[2/2] Launching Desktop Frameless Floating Companion Overlay..." -ForegroundColor Yellow
-if (Test-Path "D:\Velmora-Intelligence-Commander\package.json") {
+Write-Host "[2/2] Launching Victor Native Desktop Companion..." -ForegroundColor Yellow
+$CompanionExe = Join-Path $Root "apps\desktop-companion\dist\victor-companion.exe"
+if (Test-Path $CompanionExe) {
+    $existingCompanion = Get-Process -Name "victor-companion" -ErrorAction SilentlyContinue
+    if (-not $existingCompanion) {
+        try {
+            Start-Process -FilePath $CompanionExe -ErrorAction Stop | Out-Null
+            Write-Host "  - Native 3D Wolf Companion started (single-instance)." -ForegroundColor Green
+        } catch {
+            Write-Host "  - Warning: Failed to launch native companion: $($_.Exception.Message)" -ForegroundColor DarkYellow
+        }
+    } else {
+        Write-Host "  - Native 3D Wolf Companion is already running." -ForegroundColor Green
+    }
+} elseif (Test-Path "D:\Velmora-Intelligence-Commander\package.json") {
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location 'D:\Velmora-Intelligence-Commander'; npm run start"
 }
 

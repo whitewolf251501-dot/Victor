@@ -1,0 +1,6 @@
+# Build artifacts and local phase rollback backups
+target/
+tools/glb_render/.chrome-profile/
+pet_bundle_phase35_backup/
+dist/victor-companion-phase35.exe
+dist/victor-companion-phase36.exe
