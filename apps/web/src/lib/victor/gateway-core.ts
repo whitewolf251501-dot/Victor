@@ -89,9 +89,12 @@ function instantiateProviderFromSetting(setting: DbApiSetting): ModelProvider | 
   if (!setting.api_key || !setting.api_key.trim()) return null;
 
   if (setting.provider === 'gemini') {
+    const requested = setting.model_override?.trim();
+    const fastModel =
+      !requested || requested === 'gemini-3.5-flash' ? 'gemini-3.5-flash-lite' : requested;
     return new GeminiProvider({
       apiKey: setting.api_key,
-      modelName: setting.model_override || 'gemini-3.5-flash-lite',
+      modelName: fastModel,
     });
   }
 
@@ -224,7 +227,7 @@ function buildModelRouterFromSettings(settings: DbApiSetting[]): ModelRouter | n
   return new ModelRouter({
     primary: providers[0],
     fallbacks: providers.slice(1),
-    timeoutMs: 8000,
+    timeoutMs: 4500,
   });
 }
 
