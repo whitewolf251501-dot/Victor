@@ -13,6 +13,8 @@
       touch-action: none;
     }
     canvas {
+      position: fixed;
+      inset: 0;
       width: 100% !important;
       height: 100% !important;
       display: block;
@@ -78,6 +80,9 @@
     let clock = null;
     let activeAction = null;
     let modelRoot = null;
+    let baseOffset = new THREE.Vector3();
+    let modelSize = new THREE.Vector3(1.4, 2.2, 1.0);
+    let modelReady = false;
     let animFrameId = null;
     let lastFrameTime = 0;
     let powerMode = 'idle'; // 'active' | 'idle' | 'sleeping' | 'paused'
@@ -180,13 +185,57 @@
       }
     }
 
-    function handleResize() {
+    const BONE_REANCHOR_STATES = new Set([
+      'thinking', 'meditating', 'sleeping', 'offline',
+      'waking', 'wake-up', 'sitting', 'working', 'waving'
+    ]);
+
+    function updateCameraFraming() {
       if (!camera || !renderer) return;
-      const w = Math.max(1, window.innerWidth);
-      const h = Math.max(1, window.innerHeight);
-      camera.aspect = w / h;
+      const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+      const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+      const aspect = w / h;
+      camera.aspect = aspect;
+      const fovRad = THREE.MathUtils.degToRad(camera.fov);
+      // Generous safe margins so head, ears, raised arms, jacket, and boots stay unclipped
+      const fitH = (modelSize.y * 1.28) / (2 * Math.tan(fovRad / 2));
+      const fitW = (modelSize.x * 1.40) / (2 * Math.tan(fovRad / 2) * aspect);
+      const dist = Math.max(fitH, fitW) + modelSize.z * 0.7;
+      const targetY = modelSize.y * 0.48;
+      camera.position.set(0, targetY, dist);
+      camera.lookAt(0, targetY, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+    }
+
+    function applyBoneReanchorIfNeeded() {
+      if (!modelRoot || !modelReady) return;
+      modelRoot.position.copy(baseOffset);
+      if (!BONE_REANCHOR_STATES.has(currentState)) return;
+      modelRoot.updateMatrixWorld(true);
+      const boneBox = new THREE.Box3();
+      const bonePos = new THREE.Vector3();
+      modelRoot.traverse((node) => {
+        if (node.isBone) {
+          node.getWorldPosition(bonePos);
+          boneBox.expandByPoint(bonePos);
+        }
+      });
+      if (!boneBox.isEmpty()) {
+        const boneCenter = new THREE.Vector3();
+        boneBox.getCenter(boneCenter);
+        const targetY = (currentState === 'working' || currentState === 'waving')
+          ? modelSize.y * 0.40
+          : modelSize.y * 0.46;
+        modelRoot.position.y += targetY - boneCenter.y;
+        modelRoot.position.x += -boneCenter.x;
+        modelRoot.position.z += -boneCenter.z;
+        modelRoot.updateMatrixWorld(true);
+      }
+    }
+
+    function handleResize() {
+      updateCameraFraming();
     }
 
     function initScene() {
@@ -251,14 +300,6 @@
           modelUrls[idx],
           (gltf) => {
             modelRoot = gltf.scene;
-            const box = new THREE.Box3().setFromObject(modelRoot);
-            const size = box.getSize(new THREE.Vector3());
-            const center = box.getCenter(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z) || 1;
-            const scale = 2.4 / maxDim;
-
-            modelRoot.scale.set(scale, scale, scale);
-            modelRoot.position.set(-center.x * scale, -box.min.y * scale - 1.2, -center.z * scale);
             scene.add(modelRoot);
 
             mixer = new THREE.AnimationMixer(modelRoot);
@@ -266,6 +307,28 @@
               actions[clip.name] = mixer.clipAction(clip);
             });
 
+            // Measure from Idle_A pose so feet sit cleanly at y=0 with stable scale
+            const idleClip = gltf.animations.find(c => c.name === 'Idle_A') || gltf.animations[0];
+            if (idleClip) {
+              const initAct = mixer.clipAction(idleClip);
+              initAct.play();
+              mixer.setTime(0);
+              modelRoot.updateMatrixWorld(true);
+            }
+
+            const box = new THREE.Box3().setFromObject(modelRoot);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 2.2 / maxDim;
+
+            modelRoot.scale.set(scale, scale, scale);
+            baseOffset.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+            modelRoot.position.copy(baseOffset);
+            modelSize.set(size.x * scale, size.y * scale, size.z * scale);
+            modelReady = true;
+
+            updateCameraFraming();
             bridgeCall('onModelReady', String(gltf.animations.length));
             applyState(currentState);
           },
@@ -278,6 +341,7 @@
       }
 
       window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
       tryLoad(0);
       startLoop();
     }
@@ -295,6 +359,7 @@
 
       const delta = clock ? Math.min(clock.getDelta(), 0.1) : 0.016;
       if (mixer) mixer.update(delta);
+      applyBoneReanchorIfNeeded();
 
       // Subtle autonomous idle variation while awake
       if ((currentState === 'idle' || currentState === 'breathing') && Object.keys(actions).length > 0) {

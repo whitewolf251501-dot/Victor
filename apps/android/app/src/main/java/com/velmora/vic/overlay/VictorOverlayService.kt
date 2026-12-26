@@ -295,8 +295,9 @@ class VictorOverlayService : Service() {
         val screenH = resources.displayMetrics.heightPixels
         val defaultX = dp(16f)
         val defaultY = (screenH * 0.25f).toInt()
-        val savedX = prefs.getInt(KEY_POS_X, defaultX).coerceIn(0, maxOf(0, screenW - dp(120f)))
-        val savedY = prefs.getInt(KEY_POS_Y, defaultY).coerceIn(0, maxOf(0, screenH - dp(160f)))
+        val safeTopY = dp(36f)
+        val savedX = prefs.getInt(KEY_POS_X, defaultX).coerceIn(dp(4f), maxOf(dp(4f), screenW - dp(128f)))
+        val savedY = prefs.getInt(KEY_POS_Y, defaultY).coerceIn(safeTopY, maxOf(safeTopY, screenH - dp(180f)))
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -310,8 +311,7 @@ class VictorOverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -323,6 +323,8 @@ class VictorOverlayService : Service() {
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
 
         val wolfPx = dp(112f)
