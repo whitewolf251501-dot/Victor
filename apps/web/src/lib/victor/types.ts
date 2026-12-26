@@ -96,7 +96,7 @@ export interface KnowledgeDocument {
   category: KnowledgeCategory
   source: string
   summary: string
-  status: 'sample_indexed' | 'not_processed'
+  status: 'indexed' | 'not_processed'
   addedAt: string
 }
 
@@ -104,8 +104,6 @@ export type DeviceState =
   | 'online'
   | 'offline'
   | 'revoked'
-  | 'sample_online'
-  | 'sample_offline'
   | 'never_connected'
 
 export interface Device {

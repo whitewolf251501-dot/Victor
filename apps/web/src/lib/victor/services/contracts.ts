@@ -22,10 +22,9 @@ import type {
 /*
  * Typed integration boundary for Victor Core.
  *
- * The UI depends only on these interfaces. The prototype implementation in
- * prototype-service.ts is in-memory sample data. A future Victor Core client
- * implements the same contracts over the existing backend without changing
- * any component. Nothing in this file performs network access.
+ * The UI depends only on these interfaces. The live client in live-service.ts
+ * implements these contracts over the Next.js + Supabase API routes.
+ * Nothing in this file performs network access.
  */
 
 export interface AccessStatus {

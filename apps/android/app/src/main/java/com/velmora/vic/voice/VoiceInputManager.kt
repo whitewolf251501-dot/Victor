@@ -53,6 +53,7 @@ class VoiceInputManager(private val context: Context) {
         source: String = "voice_input",
         allowSingleRetry: Boolean = true,
         onPermissionNeeded: () -> Unit,
+        onError: ((String) -> Unit)? = null,
         onAutoSubmit: (String) -> Unit
     ) {
         if (!isPermissionGranted()) {
@@ -65,6 +66,7 @@ class VoiceInputManager(private val context: Context) {
             _error.value = msg
             _state.value = VoiceInputState.ERROR
             VoiceSessionCoordinator.onError(msg)
+            onError?.invoke(msg)
             return
         }
 
@@ -72,11 +74,12 @@ class VoiceInputManager(private val context: Context) {
             return
         }
 
-        startInternal(allowSingleRetry, onAutoSubmit)
+        startInternal(allowSingleRetry, onError, onAutoSubmit)
     }
 
     private fun startInternal(
         allowSingleRetry: Boolean,
+        onError: ((String) -> Unit)?,
         onAutoSubmit: (String) -> Unit
     ) {
         cleanupRecognizer()
@@ -112,7 +115,7 @@ class VoiceInputManager(private val context: Context) {
                     val isTransientBusy = errorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                     if (isTransientBusy && allowSingleRetry) {
                         handler.postDelayed({
-                            startInternal(allowSingleRetry = false, onAutoSubmit = onAutoSubmit)
+                            startInternal(allowSingleRetry = false, onError = onError, onAutoSubmit = onAutoSubmit)
                         }, 300)
                         return
                     }
@@ -121,6 +124,7 @@ class VoiceInputManager(private val context: Context) {
                     _error.value = msg
                     _state.value = VoiceInputState.ERROR
                     VoiceSessionCoordinator.onError(msg)
+                    onError?.invoke(msg)
                     cleanupRecognizer()
                 }
 
@@ -193,7 +197,7 @@ class VoiceInputManager(private val context: Context) {
                 onAutoSubmit(text)
             }
         }
-        handler.postDelayed(silenceRunnable!!, 1500)
+        handler.postDelayed(silenceRunnable!!, 900L)
     }
 
     private fun cancelSilenceTimer() {
@@ -204,7 +208,9 @@ class VoiceInputManager(private val context: Context) {
     private fun cleanupRecognizer() {
         cancelSilenceTimer()
         try {
-            speechRecognizer?.stopListening()
+            if (_state.value == VoiceInputState.LISTENING) {
+                speechRecognizer?.stopListening()
+            }
             speechRecognizer?.destroy()
         } catch (_: Exception) {}
         speechRecognizer = null

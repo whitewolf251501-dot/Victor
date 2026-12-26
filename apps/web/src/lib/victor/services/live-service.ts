@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '../sample-data'
+import { DEFAULT_SETTINGS } from '../default-settings'
 import { formatStamp, todayIso } from '../dates'
 import type {
   Agent,
@@ -420,7 +420,7 @@ export const liveData: VictorDataService = {
       category: 'documents',
       source: String(doc.source_uri || doc.mime_type || 'Supabase Knowledge'),
       summary: `${doc.chunk_count ?? 0} indexed chunks`,
-      status: Number(doc.chunk_count ?? 0) > 0 ? 'sample_indexed' : 'not_processed',
+      status: Number(doc.chunk_count ?? 0) > 0 ? 'indexed' : 'not_processed',
       addedAt: toIsoDate(doc.created_at),
     }))
   },
@@ -442,7 +442,7 @@ export const liveData: VictorDataService = {
       category: input.category,
       source: String(doc?.source_uri ?? input.source ?? 'Manual entry'),
       summary: input.summary || `${data.chunkCount ?? 1} indexed chunks`,
-      status: 'sample_indexed',
+      status: 'indexed',
       addedAt: todayIso(),
     }
   },

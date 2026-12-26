@@ -720,6 +720,12 @@ class VictorOverlayService : Service() {
                 setCompanionState(CompanionState.CONFUSED)
                 scheduleDismiss(3200)
             },
+            onError = { msg ->
+                bubbleText?.text = msg
+                setCompanionState(CompanionState.ERROR, errorMessage = msg)
+                updateOverlayLayout()
+                scheduleDismiss(3500)
+            },
             onAutoSubmit = { transcript ->
                 if (transcript.isBlank()) {
                     dismissBubble()

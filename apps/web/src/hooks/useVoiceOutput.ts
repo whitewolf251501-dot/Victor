@@ -60,8 +60,8 @@ export function splitSpeechChunks(text: string): string[] {
 
 export function useVoiceOutput({
   enabled = true,
-  rate = 0.96,
-  pitch = 0.9,
+  rate = 1.02,
+  pitch = 0.96,
   lang = 'en-US',
 }: UseVoiceOutputOptions = {}) {
   const [state, setState] = useState<VoiceOutputState>('idle');

@@ -35,7 +35,7 @@ export interface UseVoiceInputOptions {
 export function useVoiceInput({
   onAutoSubmit,
   onSpeechStart,
-  silenceTimeoutMs = 1300,
+  silenceTimeoutMs = 850,
   noSpeechTimeoutMs = 8000,
   maxListenMs = 30000,
   lang = 'en-US',
@@ -270,7 +270,7 @@ export function useVoiceInput({
         }
 
         if (combined.length > 0) {
-          const delay = hasFinal ? Math.min(silenceTimeoutMs, 650) : silenceTimeoutMs;
+          const delay = hasFinal ? Math.min(silenceTimeoutMs, 450) : silenceTimeoutMs;
           silenceTimerRef.current = setTimeout(() => {
             submitTranscript(latestTranscriptRef.current);
           }, delay);

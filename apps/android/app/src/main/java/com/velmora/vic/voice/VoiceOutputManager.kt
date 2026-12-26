@@ -43,8 +43,8 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
-    private var currentRate = 0.90f
-    private var currentPitch = 0.85f
+    private var currentRate = 1.02f
+    private var currentPitch = 0.95f
     private var currentLangTag = "en-IN"
 
     fun initialize(context: Context) {

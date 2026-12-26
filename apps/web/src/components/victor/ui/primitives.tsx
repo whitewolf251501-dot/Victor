@@ -45,10 +45,6 @@ export function StatusDot({ tone = 'neutral' }: { tone?: Tone }) {
   return <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', color[tone])} />
 }
 
-export function SampleBadge() {
-  return <Badge tone="warning">Sample data</Badge>
-}
-
 export function PageHeader({
   title,
   description,

@@ -18,8 +18,6 @@ const STATE_META: Record<DeviceState, { label: string; tone: Tone }> = {
   online: { label: 'Online', tone: 'success' },
   offline: { label: 'Offline', tone: 'neutral' },
   revoked: { label: 'Revoked', tone: 'danger' },
-  sample_online: { label: 'Online (sample)', tone: 'success' },
-  sample_offline: { label: 'Offline (sample)', tone: 'neutral' },
   never_connected: { label: 'Never connected', tone: 'warning' },
 }
 
@@ -28,8 +26,8 @@ export function CommandDevices() {
 
   if (!devices) return <LoadingText>Loading devices…</LoadingText>
 
-  const online = devices.filter((device) => device.state === 'online' || device.state === 'sample_online').length
-  const offline = devices.filter((device) => device.state === 'offline' || device.state === 'sample_offline').length
+  const online = devices.filter((device) => device.state === 'online').length
+  const offline = devices.filter((device) => device.state === 'offline').length
   const neverConnected = devices.filter((device) => device.state === 'never_connected' || device.state === 'revoked').length
 
   return (

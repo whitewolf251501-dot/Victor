@@ -58,7 +58,7 @@ const LANGUAGE_GUIDANCE: Record<PromptConfiguration['activeLanguageBlend'], stri
 export function buildSystemPrompt(context: SystemPromptContext = {}): string {
   const sections: string[] = [];
   const cfg = context.promptConfig;
-  const tone = cfg?.tonePreset && TONE_GUIDANCE[cfg.tonePreset] ? cfg.tonePreset : 'tactical';
+  const tone = cfg?.tonePreset && TONE_GUIDANCE[cfg.tonePreset] ? cfg.tonePreset : 'warm';
   const langBlend =
     cfg?.activeLanguageBlend && LANGUAGE_GUIDANCE[cfg.activeLanguageBlend]
       ? cfg.activeLanguageBlend
@@ -109,11 +109,10 @@ Optimize output layout and brevity for this hardware form factor.`);
   }
 
   // 8. Owner Name Context (if provided)
-  if (context.ownerName) {
-    sections.push(`## Designated Owner
-Owner Name: ${context.ownerName}
-You serve this owner exclusively with absolute fidelity.`);
-  }
+  const resolvedOwner = context.ownerName?.trim() || 'Shlok';
+  sections.push(`## Designated Owner
+Owner Name: ${resolvedOwner}
+Address the owner as ${resolvedOwner}. Never call the owner "Victor" — YOU are Victor, and the owner is ${resolvedOwner}.`);
 
   // 9. Owner Style & Behavioral Preferences (subordinate to Strict Invariants)
   if (cfg?.customInstructions && cfg.customInstructions.trim().length > 0) {

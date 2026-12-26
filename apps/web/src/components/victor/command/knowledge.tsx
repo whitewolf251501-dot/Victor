@@ -136,8 +136,8 @@ export function CommandKnowledge() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="font-medium text-pretty">{doc.title}</p>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={doc.status === 'sample_indexed' ? 'cyan' : 'neutral'}>
-                        {doc.status === 'sample_indexed' ? 'Indexed' : 'Not processed'}
+                      <Badge tone={doc.status === 'indexed' ? 'cyan' : 'neutral'}>
+                        {doc.status === 'indexed' ? 'Indexed' : 'Not processed'}
                       </Badge>
                       <Button variant="ghost" onClick={() => void openDocument(doc, false)} aria-label={`View ${doc.title}`}>
                         <Eye className="size-3.5" />

@@ -562,35 +562,37 @@ export async function POST(request: NextRequest) {
     const authorityEngine = new AuthorityEngine(registry, vteClient);
     const capabilityInvoker = new CapabilityInvoker(registry, authorityEngine);
 
-    // Retrieve owner profile display name
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('display_name')
-      .eq('id', user.id)
-      .maybeSingle();
+    // Retrieve owner profile display name & optional active device in parallel
+    const [{ data: profile }, deviceRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('display_name')
+        .eq('id', user.id)
+        .maybeSingle(),
+      deviceType
+        ? supabase
+            .from('devices')
+            .select('id')
+            .eq('owner_id', user.id)
+            .eq('type', deviceType)
+            .order('last_seen', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
-    const ownerName =
+    const rawDisplayName =
       profile?.display_name ??
       user.user_metadata?.display_name ??
-      user.email?.split('@')[0] ??
-      'Commander';
+      null;
+    const ownerName =
+      typeof rawDisplayName === 'string' &&
+      rawDisplayName.trim().length > 0 &&
+      rawDisplayName.trim().toLowerCase() !== 'victor'
+        ? rawDisplayName.trim()
+        : 'Shlok';
 
-    // Optional: Resolve active device for this owner if deviceType provided
-    let resolvedDeviceId: string | null = null;
-    if (deviceType) {
-      const { data: device } = await supabase
-        .from('devices')
-        .select('id')
-        .eq('owner_id', user.id)
-        .eq('type', deviceType)
-        .order('last_seen', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (device) {
-        resolvedDeviceId = device.id;
-      }
-    }
+    const resolvedDeviceId: string | null = deviceRes?.data?.id ?? null;
 
     const identityContext: IdentityContext = {
       ownerId: user.id as OwnerId,
@@ -801,7 +803,7 @@ export async function POST(request: NextRequest) {
                 .join('\n');
               victorResponse = `Here is what I have stored in memory:\n${memoryList}`;
             } else {
-              victorResponse = `I have no recorded memories about that yet, Commander.`;
+              victorResponse = `I have no recorded memories about that yet, ${ownerName}.`;
             }
           } catch (queryErr: any) {
             victorResponse = `Database error: Could not query memories. ${queryErr.message}`;
@@ -856,8 +858,11 @@ export async function POST(request: NextRequest) {
           }
         }
       } else {
-        // Resolve intelligence deps first so native LLM tool calling is primary when configured
-        const { embedder, modelRouter } = await resolveUserIntelligenceDeps(supabase, user.id);
+        // Resolve intelligence deps & studio state in parallel
+        const [{ embedder, modelRouter }, studioState] = await Promise.all([
+          resolveUserIntelligenceDeps(supabase, user.id),
+          loadStudioState(supabase, user),
+        ]);
 
         if (!modelRouter) {
           const fallbackIntent = detectActionIntent(message);
@@ -961,7 +966,6 @@ export async function POST(request: NextRequest) {
           const savedPrefs = user.user_metadata?.victor_preferences as
             | Partial<VictorPreferencesContract>
             | undefined;
-          const studioState = await loadStudioState(supabase, user);
           const customSkills = (
             studioState?.uiSettings as { customSkills?: any[] } | undefined
           )?.customSkills;
@@ -1024,15 +1028,20 @@ export async function POST(request: NextRequest) {
                     signal: request.signal,
                   });
 
-                  fullReply = orchestrated.response || 'Standing by, Commander.';
+                  fullReply = orchestrated.response || `Standing by, ${ownerName}.`;
                   streamModel = orchestrated.metrics?.model;
                   streamProvider = orchestrated.metrics?.provider;
                   streamFallbackUsed = Boolean(orchestrated.metrics?.fallbackUsed);
 
                   if (fullReply) {
-                    controller.enqueue(
-                      encoder.encode(`data: ${JSON.stringify({ chunk: fullReply })}\n\n`)
-                    );
+                    const sentences = fullReply.match(/[^.!?\n]+[.!?\n]*/g) ?? [fullReply];
+                    for (const sentence of sentences) {
+                      if (sentence) {
+                        controller.enqueue(
+                          encoder.encode(`data: ${JSON.stringify({ chunk: sentence })}\n\n`)
+                        );
+                      }
+                    }
                   }
                   const savedAssistant = await persistMessageSafe({
                     supabase,

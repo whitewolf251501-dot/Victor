@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEFAULT_SETTINGS } from './sample-data'
+import { DEFAULT_SETTINGS } from './default-settings'
 import { victorAuth, victorData } from './services'
 import type { SettingsSection, VictorSettings } from './types'
 

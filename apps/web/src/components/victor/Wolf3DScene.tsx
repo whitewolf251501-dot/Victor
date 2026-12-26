@@ -143,24 +143,6 @@ export function Wolf3DScene({
       actionsRef.current = actMap;
 
       playStateAnim(stateRef.current);
-    }, undefined, () => {
-      loader.load('/models/wolf.glb', (gltf) => {
-        if (destroyed) return;
-        const char = gltf.scene;
-        char.scale.set(1.4, 1.4, 1.4);
-        char.position.set(0, -1.2, 0);
-        modelGroup.add(char);
-
-        const mixer = new THREE.AnimationMixer(char);
-        mixerRef.current = mixer;
-
-        const actMap = new Map<string, THREE.AnimationAction>();
-        gltf.animations.forEach((clip) => {
-          actMap.set(clip.name, mixer.clipAction(clip));
-        });
-        actionsRef.current = actMap;
-        playStateAnim(stateRef.current);
-      });
     });
 
     const clock = new THREE.Clock();
