@@ -27,10 +27,23 @@ export const DEVICE_EXECUTION_CAPABILITIES = new Set<string>([
   'vic.app.launch',
   'vic.call.make',
   'vic.message.send',
+  'vic.whatsapp.send',
   'vic.message.draft',
   'vic.file.write',
   'vic.reminder.set',
   'vic.alarm.set',
+  'vic.timer.set',
+  'vic.alarm.manage',
+  'vic.flashlight.toggle',
+  'vic.volume.set',
+  'vic.dnd.set',
+  'vic.brightness.set',
+  'vic.media.control',
+  'vic.media.play_search',
+  'vic.maps.navigate',
+  'vic.settings.open',
+  'vic.notifications.read',
+  'vic.sms.read',
   'vic.notification.send',
   'vic.device.info',
   'vic.screen.interact',
@@ -500,13 +513,288 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
     validate: (args) => {
       const appName = requireNonEmptyString(args, 'appName');
       if (!appName) return { ok: false, error: 'App launch requires non-empty "appName".' };
+      if (/^(?:flashlight|torch|flash)$/i.test(appName)) {
+        return {
+          ok: false,
+          error: 'Do not launch Flashlight as an app. Use vic_flashlight_toggle instead.',
+        };
+      }
       if (appName.length > 40 || /[.!?]\s|\band\b|\btimer\b|\balarm\b|\breminder\b/i.test(appName)) {
         return {
           ok: false,
-          error: 'Invalid "appName": must be a concise app name only (not an instruction or sentence). Use vic_alarm_set or vic_reminder_set for alarms/reminders.',
+          error: 'Invalid "appName": must be a concise app name only (not an instruction or sentence). Use vic_alarm_set, vic_timer_set, or vic_reminder_set for alarms/timers/reminders.',
         };
       }
       return { ok: true, params: { appName } };
+    },
+  },
+  {
+    capabilityId: 'vic.timer.set',
+    actionName: 'Set Timer',
+    declaration: {
+      name: 'vic_timer_set',
+      description: 'Start a countdown timer on the owner Android device (e.g., 30 seconds, 5 minutes). Use this for timers instead of alarms or device info.',
+      parameters: {
+        type: 'object',
+        properties: {
+          seconds: { type: 'number', description: 'Timer duration in seconds.' },
+          minutes: { type: 'number', description: 'Timer duration in minutes (if specified in minutes).' },
+          duration: { type: 'string', description: 'Natural duration string like "30 seconds" or "5 minutes".' },
+          title: { type: 'string', description: 'Optional timer label.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => {
+      const seconds = typeof args.seconds === 'number' && args.seconds > 0 ? Math.round(args.seconds) : undefined;
+      const minutes = typeof args.minutes === 'number' && args.minutes > 0 ? Math.round(args.minutes) : undefined;
+      const duration = optionalString(args, 'duration');
+      if (!seconds && !minutes && !duration) {
+        return { ok: false, error: 'Timer requires "seconds", "minutes", or "duration".' };
+      }
+      return {
+        ok: true,
+        params: {
+          ...(seconds ? { seconds } : {}),
+          ...(minutes ? { minutes } : {}),
+          ...(duration ? { duration } : {}),
+          title: optionalString(args, 'title') ?? 'Victor Timer',
+        },
+      };
+    },
+  },
+  {
+    capabilityId: 'vic.flashlight.toggle',
+    actionName: 'Toggle Flashlight',
+    declaration: {
+      name: 'vic_flashlight_toggle',
+      description: 'Turn the Android camera flashlight (torch) ON or OFF directly. NEVER use vic_app_launch for flashlight.',
+      parameters: {
+        type: 'object',
+        properties: {
+          state: { type: 'string', description: '"on", "off", or "toggle".' },
+        },
+        required: ['state'],
+      },
+    },
+    validate: (args) => {
+      const state = (optionalString(args, 'state') ?? 'on').toLowerCase();
+      return { ok: true, params: { state } };
+    },
+  },
+  {
+    capabilityId: 'vic.volume.set',
+    actionName: 'Set Volume',
+    declaration: {
+      name: 'vic_volume_set',
+      description: 'Adjust or mute media, ring, alarm, or notification volume on Android.',
+      parameters: {
+        type: 'object',
+        properties: {
+          stream: { type: 'string', description: 'media, ring, alarm, notification, or call.' },
+          percent: { type: 'number', description: 'Volume level 0-100.' },
+          mode: { type: 'string', description: 'Optional mode: up, down, mute, max.' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => {
+      const stream = (optionalString(args, 'stream') ?? 'media').toLowerCase();
+      const percent = typeof args.percent === 'number' ? Math.max(0, Math.min(100, Math.round(args.percent))) : undefined;
+      const mode = optionalString(args, 'mode')?.toLowerCase();
+      if (percent === undefined && !mode) {
+        return { ok: false, error: 'Volume requires "percent" (0-100) or "mode" (up/down/mute/max).' };
+      }
+      return { ok: true, params: { stream, ...(percent !== undefined ? { percent } : {}), ...(mode ? { mode } : {}) } };
+    },
+  },
+  {
+    capabilityId: 'vic.dnd.set',
+    actionName: 'Set DND / Ringer Mode',
+    declaration: {
+      name: 'vic_dnd_set',
+      description: 'Toggle Do Not Disturb (DND), Vibrate, or Normal ring mode on Android.',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', description: '"on", "off", "vibrate", or "normal".' },
+        },
+        required: ['mode'],
+      },
+    },
+    validate: (args) => ({ ok: true, params: { mode: (optionalString(args, 'mode') ?? 'on').toLowerCase() } }),
+  },
+  {
+    capabilityId: 'vic.brightness.set',
+    actionName: 'Set Screen Brightness',
+    declaration: {
+      name: 'vic_brightness_set',
+      description: 'Set Android screen brightness percentage (0-100).',
+      parameters: {
+        type: 'object',
+        properties: {
+          percent: { type: 'number', description: 'Brightness level 0-100.' },
+        },
+        required: ['percent'],
+      },
+    },
+    validate: (args) => {
+      const pct = typeof args.percent === 'number' ? Math.max(0, Math.min(100, Math.round(args.percent))) : null;
+      if (pct === null) return { ok: false, error: 'Brightness requires numeric "percent" (0-100).' };
+      return { ok: true, params: { percent: pct } };
+    },
+  },
+  {
+    capabilityId: 'vic.media.control',
+    actionName: 'Media Control',
+    declaration: {
+      name: 'vic_media_control',
+      description: 'Control active media playback: play, pause, toggle, next, previous, stop.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'play, pause, toggle, next, previous, or stop.' },
+        },
+        required: ['command'],
+      },
+    },
+    validate: (args) => {
+      const command = requireNonEmptyString(args, 'command')?.toLowerCase();
+      if (!command) return { ok: false, error: 'Media control requires "command".' };
+      return { ok: true, params: { command } };
+    },
+  },
+  {
+    capabilityId: 'vic.media.play_search',
+    actionName: 'Play Media by Search',
+    declaration: {
+      name: 'vic_media_play_search',
+      description: 'Search and play a specific song, artist, playlist, or YouTube video by name.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Song, artist, or video name.' },
+          provider: { type: 'string', description: 'Optional provider: youtube, spotify, music.' },
+        },
+        required: ['query'],
+      },
+    },
+    validate: (args) => {
+      const query = requireNonEmptyString(args, 'query');
+      if (!query) return { ok: false, error: 'Media search requires "query".' };
+      return { ok: true, params: { query, provider: optionalString(args, 'provider') ?? '' } };
+    },
+  },
+  {
+    capabilityId: 'vic.maps.navigate',
+    actionName: 'Maps Navigation',
+    declaration: {
+      name: 'vic_maps_navigate',
+      description: 'Open turn-by-turn navigation or search nearby places in Google Maps.',
+      parameters: {
+        type: 'object',
+        properties: {
+          destination: { type: 'string', description: 'Place or address to navigate to or search.' },
+          mode: { type: 'string', description: '"navigate" or "search".' },
+        },
+        required: ['destination'],
+      },
+    },
+    validate: (args) => {
+      const destination = requireNonEmptyString(args, 'destination');
+      if (!destination) return { ok: false, error: 'Navigation requires "destination".' };
+      return { ok: true, params: { destination, mode: optionalString(args, 'mode') ?? 'navigate' } };
+    },
+  },
+  {
+    capabilityId: 'vic.settings.open',
+    actionName: 'Open Settings Panel',
+    declaration: {
+      name: 'vic_settings_open',
+      description: 'Open Android Settings Panel for wifi, bluetooth, internet, nfc, volume, display, airplane, or battery.',
+      parameters: {
+        type: 'object',
+        properties: {
+          setting: { type: 'string', description: 'wifi, bluetooth, internet, nfc, volume, display, airplane, or battery.' },
+        },
+        required: ['setting'],
+      },
+    },
+    validate: (args) => {
+      const setting = requireNonEmptyString(args, 'setting')?.toLowerCase();
+      if (!setting) return { ok: false, error: 'Settings open requires "setting".' };
+      return { ok: true, params: { setting } };
+    },
+  },
+  {
+    capabilityId: 'vic.alarm.manage',
+    actionName: 'Manage Alarms & Timers',
+    declaration: {
+      name: 'vic_alarm_manage',
+      description: 'Show alarms, show timers, or dismiss an active alarm in Android Clock.',
+      parameters: {
+        type: 'object',
+        properties: {
+          operation: { type: 'string', description: '"show", "timers", or "dismiss".' },
+        },
+        required: ['operation'],
+      },
+    },
+    validate: (args) => ({ ok: true, params: { operation: (optionalString(args, 'operation') ?? 'show').toLowerCase() } }),
+  },
+  {
+    capabilityId: 'vic.notifications.read',
+    actionName: 'Read Notifications',
+    declaration: {
+      name: 'vic_notifications_read',
+      description: 'Read recent incoming Android notifications (requires Notification Access).',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: 'Max notifications to read (default 5).' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => ({ ok: true, params: { limit: typeof args.limit === 'number' ? Math.round(args.limit) : 5 } }),
+  },
+  {
+    capabilityId: 'vic.sms.read',
+    actionName: 'Read SMS Inbox',
+    declaration: {
+      name: 'vic_sms_read',
+      description: 'Read recent incoming SMS messages from the Android inbox.',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: 'Max SMS messages to read (default 5).' },
+        },
+        required: [],
+      },
+    },
+    validate: (args) => ({ ok: true, params: { limit: typeof args.limit === 'number' ? Math.round(args.limit) : 5 } }),
+  },
+  {
+    capabilityId: 'vic.whatsapp.send',
+    actionName: 'Send WhatsApp/Telegram Message',
+    declaration: {
+      name: 'vic_whatsapp_send',
+      description: 'Open WhatsApp or Telegram pre-filled with a message to a contact or phone number (requires owner approval).',
+      parameters: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', description: '"whatsapp" or "telegram".' },
+          recipient: { type: 'string', description: 'Contact name or phone number.' },
+          message: { type: 'string', description: 'Message text to send.' },
+        },
+        required: ['recipient', 'message'],
+      },
+    },
+    validate: (args) => {
+      const recipient = requireNonEmptyString(args, 'recipient');
+      const message = requireNonEmptyString(args, 'message');
+      if (!recipient || !message) return { ok: false, error: 'Requires "recipient" and "message".' };
+      return { ok: true, params: { app: (optionalString(args, 'app') ?? 'whatsapp').toLowerCase(), recipient, message } };
     },
   },
   {
