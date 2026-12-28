@@ -782,6 +782,190 @@ fun SettingsScreen(
                 }
             }
 
+            // Integrations & Device Permissions Card (real OS checks + direct settings intents)
+            var permRefreshTick by remember { mutableStateOf(0) }
+            val integrationsLifecycle = LocalLifecycleOwner.current
+            DisposableEffect(integrationsLifecycle) {
+                val obs = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        permRefreshTick++
+                    }
+                }
+                integrationsLifecycle.lifecycle.addObserver(obs)
+                onDispose { integrationsLifecycle.lifecycle.removeObserver(obs) }
+            }
+
+            val runtimePermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { permRefreshTick++ }
+
+            val contactsGranted = remember(permRefreshTick) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_CONTACTS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            val cameraGranted = remember(permRefreshTick) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.CAMERA
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            val smsGranted = remember(permRefreshTick) {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_SMS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            val notifListenerGranted = remember(permRefreshTick) {
+                androidx.core.app.NotificationManagerCompat
+                    .getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+            }
+            val dndGranted = remember(permRefreshTick) {
+                val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.isNotificationPolicyAccessGranted
+            }
+            val writeSettingsGranted = remember(permRefreshTick) {
+                android.provider.Settings.System.canWrite(context)
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = VictorSurface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, VictorBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "INTEGRATIONS & DEVICE PERMISSIONS",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = VictorCyan
+                    )
+                    Text(
+                        "Grant permissions below so Victor can execute real actions on this phone.",
+                        fontSize = 11.sp,
+                        color = VictorTextSecondary
+                    )
+                    SettingsRow(
+                        "Contacts (Call/WA by name)",
+                        if (contactsGranted) "GRANTED" else "NOT GRANTED",
+                        if (contactsGranted) VictorEmerald else VictorRose
+                    )
+                    SettingsRow(
+                        "Camera / Flashlight",
+                        if (cameraGranted) "GRANTED" else "NOT GRANTED",
+                        if (cameraGranted) VictorEmerald else VictorRose
+                    )
+                    SettingsRow(
+                        "SMS Read Inbox",
+                        if (smsGranted) "GRANTED" else "NOT GRANTED",
+                        if (smsGranted) VictorEmerald else VictorRose
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            runtimePermLauncher.launch(
+                                arrayOf(
+                                    android.Manifest.permission.READ_CONTACTS,
+                                    android.Manifest.permission.CAMERA,
+                                    android.Manifest.permission.READ_SMS
+                                )
+                            )
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VictorCyan),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("REQUEST CONTACTS / CAMERA / SMS", fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    }
+
+                    HorizontalDivider(color = VictorBorder.copy(alpha = 0.5f))
+
+                    SettingsRow(
+                        "Notification Listener",
+                        if (notifListenerGranted) "ENABLED" else "DISABLED",
+                        if (notifListenerGranted) VictorEmerald else androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                    )
+                    SettingsRow(
+                        "Do Not Disturb (DND)",
+                        if (dndGranted) "ENABLED" else "DISABLED",
+                        if (dndGranted) VictorEmerald else androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                    )
+                    SettingsRow(
+                        "Write System Settings (Brightness)",
+                        if (writeSettingsGranted) "ENABLED" else "DISABLED",
+                        if (writeSettingsGranted) VictorEmerald else androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                )
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VictorCyan),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("NOTIF ACCESS", fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                )
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VictorCyan),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("DND ACCESS", fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                        android.net.Uri.parse("package:${context.packageName}")
+                                    )
+                                )
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VictorCyan),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("BRIGHTNESS", fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+
+                    HorizontalDivider(color = VictorBorder.copy(alpha = 0.5f))
+
+                    SettingsRow(
+                        "Google (Gmail / Calendar / Drive)",
+                        "CONFIGURE ON WEB",
+                        androidx.compose.ui.graphics.Color(0xFFF59E0B)
+                    )
+                    Text(
+                        "Requires your Google OAuth Client ID & consent on the Victor web backend. Opens /settings in browser.",
+                        fontSize = 10.sp,
+                        color = VictorTextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val webUrl = VicConfig.defaultWebApiUrl.trimEnd('/') + "/settings"
+                            context.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(webUrl))
+                            )
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VictorPurple),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("OPEN WEB SETTINGS / INTEGRATIONS", fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+
             // Sign Out Button
             Button(
                 onClick = {

@@ -21,8 +21,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ScreenshotMonitor
+import com.velmora.vic.core.ImageAttachmentHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -446,6 +450,38 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.Default.ScreenshotMonitor,
                             contentDescription = "Capture Screen for Vision",
+                            tint = if (screenAttached) VictorCyan else VictorTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Attach Image / Photo for Vision button
+                    val imagePickerLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.GetContent()
+                    ) { uri ->
+                        if (uri != null) {
+                            coroutineScope.launch {
+                                val base64 = withContext(Dispatchers.IO) {
+                                    ImageAttachmentHelper.uriToBase64Jpeg(context, uri)
+                                }
+                                if (!base64.isNullOrBlank()) {
+                                    VictorContextStore.setPendingScreenshot(base64)
+                                    screenAttached = true
+                                }
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = { imagePickerLauncher.launch("image/*") },
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(VictorSurfaceVariant)
+                            .border(1.dp, VictorBorder, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = "Attach Photo for Vision",
                             tint = if (screenAttached) VictorCyan else VictorTextSecondary,
                             modifier = Modifier.size(20.dp)
                         )

@@ -125,6 +125,19 @@ const DEVICE_EXECUTION_CAPABILITIES = new Set([
   'vic.file.write',
   'vic.reminder.set',
   'vic.alarm.set',
+  'vic.timer.set',
+  'vic.flashlight.toggle',
+  'vic.volume.set',
+  'vic.media.control',
+  'vic.media.play_search',
+  'vic.maps.navigate',
+  'vic.settings.open',
+  'vic.dnd.set',
+  'vic.brightness.set',
+  'vic.alarm.manage',
+  'vic.whatsapp.send',
+  'vic.notifications.read',
+  'vic.sms.read',
   'vic.notification.send',
   'vic.device.info',
   'vic.screen.interact',
@@ -146,6 +159,32 @@ function mapCapabilityToDeviceActionType(capabilityId: string): string {
       return 'set_reminder';
     case 'vic.alarm.set':
       return 'set_alarm';
+    case 'vic.timer.set':
+      return 'set_timer';
+    case 'vic.flashlight.toggle':
+      return 'toggle_flashlight';
+    case 'vic.volume.set':
+      return 'set_volume';
+    case 'vic.media.control':
+      return 'media_control';
+    case 'vic.media.play_search':
+      return 'media_play_search';
+    case 'vic.maps.navigate':
+      return 'maps_navigate';
+    case 'vic.settings.open':
+      return 'open_settings';
+    case 'vic.dnd.set':
+      return 'set_dnd';
+    case 'vic.brightness.set':
+      return 'set_brightness';
+    case 'vic.alarm.manage':
+      return 'alarm_manage';
+    case 'vic.whatsapp.send':
+      return 'whatsapp_send';
+    case 'vic.notifications.read':
+      return 'notifications_read';
+    case 'vic.sms.read':
+      return 'sms_read';
     case 'vic.notification.send':
       return 'send_notification';
     case 'vic.device.info':
@@ -170,9 +209,12 @@ function buildDeviceActionEnvelope(
     }
   }
   const target =
-    (stringParams.app ||
+    (stringParams.appName ||
+      stringParams.app ||
       stringParams.target ||
       stringParams.recipient ||
+      stringParams.destination ||
+      stringParams.setting ||
       stringParams.file ||
       stringParams.path ||
       stringParams.title) ?? undefined;
@@ -343,8 +385,24 @@ function detectActionIntent(text: string): ActionIntent | null {
     };
   }
 
-  // 3. Explicit alarm / timer commands (must precede app launch!)
-  const alarmMatch = /^(?:set\s+(?:an?\s+)?(?:alarm|timer)(?:\s+(?:for|at))?)\s+(.+)/i.exec(clean);
+  // 3. Explicit timer commands (separate from alarms)
+  const timerMatch = /^(?:set\s+(?:a\s+)?timer(?:\s+(?:for|of))?|start\s+(?:a\s+)?timer(?:\s+(?:for|of))?)\s+(.+)/i.exec(clean);
+  if (timerMatch) {
+    const rawTimer = timerMatch[1].trim().replace(/[?!.]+$/, '');
+    const parsed = parseRelativeSchedule(rawTimer);
+    return {
+      capabilityId: 'vic.timer.set',
+      actionName: 'Set Timer',
+      params: {
+        duration: rawTimer,
+        title: parsed.cleanTitle || 'Victor Timer',
+        ...(parsed.minutesFromNow ? { minutesFromNow: parsed.minutesFromNow } : {}),
+      },
+    };
+  }
+
+  // 3b. Explicit alarm commands (must precede app launch!)
+  const alarmMatch = /^(?:set\s+(?:an?\s+)?alarm(?:\s+(?:for|at))?)\s+(.+)/i.exec(clean);
   if (alarmMatch) {
     const rawAlarm = alarmMatch[1].trim().replace(/[?!.]+$/, '');
     const parsed = parseRelativeSchedule(rawAlarm);
@@ -356,6 +414,156 @@ function detectActionIntent(text: string): ActionIntent | null {
         raw: rawAlarm,
         ...(parsed.dueAt ? { dueAt: parsed.dueAt } : {}),
         ...(parsed.minutesFromNow ? { minutesFromNow: parsed.minutesFromNow } : {}),
+      },
+    };
+  }
+
+  // 3c. Flashlight / torch commands
+  const flashMatch = /^(?:turn\s+(on|off)|switch\s+(on|off)|toggle)\s+(?:the\s+)?(?:flashlight|torch|flash)(?:\s+(on|off))?$/i.exec(clean)
+    || /^(?:flashlight|torch)\s+(on|off)$/i.exec(clean);
+  if (flashMatch) {
+    const state = (flashMatch[1] || flashMatch[2] || flashMatch[3] || 'on').toLowerCase();
+    return {
+      capabilityId: 'vic.flashlight.toggle',
+      actionName: 'Toggle Flashlight',
+      params: { state },
+    };
+  }
+
+  // 3d. Volume control commands
+  const volSetMatch = /^(?:set\s+)?(media|ring|ringer|alarm|notification|call)?\s*volume\s+(?:to\s+)?(\d{1,3})\s*%?$/i.exec(clean);
+  if (volSetMatch) {
+    return {
+      capabilityId: 'vic.volume.set',
+      actionName: 'Set Volume',
+      params: {
+        stream: (volSetMatch[1] || 'media').toLowerCase(),
+        percent: Number(volSetMatch[2]),
+      },
+    };
+  }
+  const volModeMatch = /^(mute|unmute|volume\s+up|volume\s+down|increase\s+volume|decrease\s+volume|max\s+volume)$/i.exec(clean);
+  if (volModeMatch) {
+    const m = volModeMatch[1].toLowerCase();
+    const mode = m.includes('mute') && !m.includes('unmute') ? 'mute'
+      : m.includes('up') || m.includes('increase') || m.includes('unmute') ? 'up'
+      : m.includes('max') ? 'max'
+      : 'down';
+    return {
+      capabilityId: 'vic.volume.set',
+      actionName: 'Set Volume',
+      params: { stream: 'media', mode },
+    };
+  }
+
+  // 3e. Media playback commands
+  const mediaMatch = /^(pause|resume|play|skip|next\s+track|next\s+song|previous\s+track|previous\s+song|stop\s+music)(?:\s+(?:the\s+)?(?:music|song|video|media))?$/i.exec(clean);
+  if (mediaMatch) {
+    const raw = mediaMatch[1].toLowerCase();
+    const command = raw.includes('pause') ? 'pause'
+      : raw.includes('skip') || raw.includes('next') ? 'next'
+      : raw.includes('prev') ? 'previous'
+      : raw.includes('stop') ? 'stop'
+      : 'play';
+    return {
+      capabilityId: 'vic.media.control',
+      actionName: 'Media Control',
+      params: { command },
+    };
+  }
+
+  // 3f. Maps / navigation commands
+  const navMatch = /^(?:navigate\s+to|directions\s+to|take\s+me\s+to)\s+(.+)/i.exec(clean);
+  if (navMatch) {
+    return {
+      capabilityId: 'vic.maps.navigate',
+      actionName: 'Maps Navigation',
+      params: { destination: navMatch[1].trim(), mode: 'navigate' },
+    };
+  }
+
+  // 3g. Android Settings Panel shortcuts (Wi-Fi, Bluetooth, Internet, Display, Volume, Battery)
+  const settingsPanelMatch = /^(?:open|turn\s+(?:on|off)|toggle)\s+(?:the\s+)?(wi-?fi|bluetooth|mobile\s+data|internet|airplane\s+mode|display|brightness|battery)(?:\s+settings?)?$/i.exec(clean);
+  if (settingsPanelMatch) {
+    const raw = settingsPanelMatch[1].toLowerCase();
+    const setting = raw.includes('wi') ? 'wifi'
+      : raw.includes('blue') ? 'bluetooth'
+      : raw.includes('data') || raw.includes('internet') ? 'internet'
+      : raw.includes('air') ? 'airplane'
+      : raw.includes('bright') || raw.includes('display') ? 'display'
+      : 'battery';
+    return {
+      capabilityId: 'vic.settings.open',
+      actionName: 'Open Settings Panel',
+      params: { setting },
+    };
+  }
+
+  // 3h. DND / Vibrate / Normal mode commands
+  const dndMatch = /^(?:turn\s+(on|off)|enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/i.exec(clean)
+    || /^(?:set\s+(?:phone\s+)?(?:mode\s+)?(?:to\s+)?)(vibrate|normal|ring|dnd|silent)$/i.exec(clean);
+  if (dndMatch) {
+    const raw = (dndMatch[1] || '').toLowerCase();
+    const mode = raw === 'silent' ? 'on' : raw === 'vibrate' || raw === 'normal' || raw === 'ring' ? raw : raw === 'off' ? 'off' : 'on';
+    return {
+      capabilityId: 'vic.dnd.set',
+      actionName: 'Set DND / Ringer Mode',
+      params: { mode },
+    };
+  }
+
+  // 3i. Screen brightness commands
+  const brightMatch = /^(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?$/i.exec(clean);
+  if (brightMatch) {
+    return {
+      capabilityId: 'vic.brightness.set',
+      actionName: 'Set Screen Brightness',
+      params: { percent: Number(brightMatch[1]) },
+    };
+  }
+
+  // 3j. Show alarms / timers / dismiss alarm
+  if (/^(?:show|list|view|open)\s+(?:my\s+)?alarms?$/i.test(clean)) {
+    return { capabilityId: 'vic.alarm.manage', actionName: 'Show Alarms', params: { operation: 'show' } };
+  }
+  if (/^(?:show|list|view|open)\s+(?:my\s+)?timers?$/i.test(clean)) {
+    return { capabilityId: 'vic.alarm.manage', actionName: 'Show Timers', params: { operation: 'timers' } };
+  }
+  if (/^(?:dismiss|cancel|stop)\s+(?:my\s+)?alarm$/i.test(clean)) {
+    return { capabilityId: 'vic.alarm.manage', actionName: 'Dismiss Alarm', params: { operation: 'dismiss' } };
+  }
+
+  // 3k. Play specific song/video by name
+  const playSearchMatch = /^play\s+(.+?)(?:\s+on\s+(youtube|spotify|music))?$/i.exec(clean);
+  if (playSearchMatch && !/^(?:music|song|video|media)$/i.test(playSearchMatch[1].trim())) {
+    return {
+      capabilityId: 'vic.media.play_search',
+      actionName: 'Play Media by Search',
+      params: {
+        query: playSearchMatch[1].trim(),
+        provider: (playSearchMatch[2] || '').toLowerCase(),
+      },
+    };
+  }
+
+  // 3l. Read notifications / SMS
+  if (/^(?:read|show|check)\s+(?:my\s+)?(?:recent\s+)?notifications?$/i.test(clean)) {
+    return { capabilityId: 'vic.notifications.read', actionName: 'Read Notifications', params: { limit: 5 } };
+  }
+  if (/^(?:read|show|check)\s+(?:my\s+)?(?:recent\s+)?(?:sms|texts|text\s+messages)$/i.test(clean)) {
+    return { capabilityId: 'vic.sms.read', actionName: 'Read SMS Inbox', params: { limit: 5 } };
+  }
+
+  // 3m. Direct WhatsApp / Telegram deep-link send (L3 approval enforced)
+  const waMatch = /^(?:send\s+(?:a\s+)?(whatsapp|telegram)(?:\s+message)?\s+to)\s+(.+?)\s+(?:saying|that|:)\s+(.+)/i.exec(clean);
+  if (waMatch) {
+    return {
+      capabilityId: 'vic.whatsapp.send',
+      actionName: 'Send WhatsApp/Telegram Message',
+      params: {
+        app: waMatch[1].toLowerCase(),
+        recipient: waMatch[2].trim(),
+        message: waMatch[3].trim(),
       },
     };
   }
@@ -985,6 +1193,14 @@ export async function POST(request: NextRequest) {
             projectTag,
             customSkills,
           });
+          // Ensure Victor always knows the current calendar date/year (prevents stale search queries like "2024 trends").
+          const now = new Date();
+          const currentDateIso = now.toISOString().slice(0, 10);
+          const currentYear = now.getUTCFullYear();
+          const dateContextLine = `\n\nCurrent date: ${currentDateIso} (year ${currentYear}). Always use ${currentYear} for current/latest web searches and time-sensitive answers.`;
+          if (!assembled.systemPrompt.includes(currentDateIso)) {
+            assembled.systemPrompt = `${assembled.systemPrompt}${dateContextLine}`;
+          }
           responseCitations = assembled.citations.length > 0 ? assembled.citations : undefined;
           workingMemoryState = assembled.workingMemory;
 

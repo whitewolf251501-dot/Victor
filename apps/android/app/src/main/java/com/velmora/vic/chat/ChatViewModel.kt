@@ -273,16 +273,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 deviceExecutor.execute(action)
             }
             _uiState.update { state ->
+                val displayText = if (outcome.status == "succeeded" && outcome.verified) {
+                    outcome.summary
+                } else {
+                    "Action failed (${outcome.capabilityId}): ${outcome.summary}"
+                }
                 val updatedMessages = if (targetMessageId != null) {
                     state.messages.map { m ->
-                        if (m.id == targetMessageId) m.copy(content = outcome.summary) else m
+                        if (m.id == targetMessageId) m.copy(content = displayText) else m
                     }
                 } else {
-                    state.messages
+                    // Always surface real device outcome (including failures) for L3-approved actions
+                    state.messages + MessageRecord(
+                        id = "exec_${outcome.executionId}",
+                        conversation_id = state.currentConversationId ?: "",
+                        owner_id = "local",
+                        role = "assistant",
+                        content = displayText,
+                        created_at = Instant.now().toString()
+                    )
                 }
                 state.copy(
                     messages = updatedMessages,
-                    lastExecutionSummary = outcome.summary,
+                    lastExecutionSummary = displayText,
                     error = if (outcome.status != "succeeded" && outcome.error != null) outcome.summary else state.error
                 )
             }

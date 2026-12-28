@@ -112,6 +112,19 @@ class VoiceInputManager(private val context: Context) {
 
                 override fun onError(errorCode: Int) {
                     cancelSilenceTimer()
+                    // Recover gracefully if Google Speech Services returned ERROR_NO_MATCH after capturing partial speech
+                    if (errorCode == SpeechRecognizer.ERROR_NO_MATCH && !hasSubmittedCurrentSession && currentTranscript.isNotBlank()) {
+                        val recovered = currentTranscript.trim()
+                        hasSubmittedCurrentSession = true
+                        _transcript.value = recovered
+                        _state.value = VoiceInputState.PROCESSING
+                        val sttMs = if (listenStartedAtMs > 0L) System.currentTimeMillis() - listenStartedAtMs else null
+                        if (sttMs != null) VoiceSessionCoordinator.recordLatency(sttMs = sttMs)
+                        VoiceSessionCoordinator.onThinking(recovered)
+                        cleanupRecognizer()
+                        onAutoSubmit(recovered)
+                        return
+                    }
                     val isTransientBusy = errorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                     if (isTransientBusy && allowSingleRetry) {
                         handler.postDelayed({
@@ -178,6 +191,9 @@ class VoiceInputManager(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
         }
 
         speechRecognizer?.startListening(intent)
@@ -197,7 +213,7 @@ class VoiceInputManager(private val context: Context) {
                 onAutoSubmit(text)
             }
         }
-        handler.postDelayed(silenceRunnable!!, 900L)
+        handler.postDelayed(silenceRunnable!!, 1500L)
     }
 
     private fun cancelSilenceTimer() {
