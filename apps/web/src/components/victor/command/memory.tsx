@@ -16,7 +16,26 @@ export function CommandMemory() {
   const [category, setCategory] = useState<MemoryCategory | 'all'>('all')
   const [showArchived, setShowArchived] = useState(false)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
+  const [consolidating, setConsolidating] = useState(false)
+  const [consolidateNote, setConsolidateNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  async function runConsolidation() {
+    setConsolidating(true)
+    setConsolidateNote(null)
+    setError(null)
+    try {
+      const res = await fetch('/api/victor/memories/consolidate', { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Consolidation failed.')
+      setConsolidateNote(data.summary || `Consolidated memories (${data.merged ?? data.processed ?? 0} updated).`)
+      await refresh(KEYS.memories)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Memory consolidation failed.')
+    } finally {
+      setConsolidating(false)
+    }
+  }
 
   if (!memories) return <LoadingText>Loading memory…</LoadingText>
 
@@ -68,6 +87,12 @@ export function CommandMemory() {
               ))}
             </div>
             <Toggle label="Show archived" description="Archived memories are hidden from Victor's answers." checked={showArchived} onChange={setShowArchived} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="ghost" onClick={() => void runConsolidation()} disabled={consolidating}>
+                {consolidating ? 'Consolidating…' : 'Consolidate duplicate memories'}
+              </Button>
+              {consolidateNote && <StatusMessage tone="success">{consolidateNote}</StatusMessage>}
+            </div>
           </div>
           {error && <StatusMessage tone="danger">{error}</StatusMessage>}
 

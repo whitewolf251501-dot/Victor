@@ -43,6 +43,7 @@ export const DEVICE_EXECUTION_CAPABILITIES = new Set<string>([
   'vic.maps.navigate',
   'vic.settings.open',
   'vic.notifications.read',
+  'vic.notifications.reply',
   'vic.sms.read',
   'vic.notification.send',
   'vic.device.info',
@@ -434,7 +435,7 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
     actionName: 'Set Alarm',
     declaration: {
       name: 'vic_alarm_set',
-      description: 'Schedule an alarm or timer on the owner Android device. Use this instead of launching the Clock app manually.',
+      description: 'Schedule a clock alarm on the owner Android device (use vic_timer_set for countdown timers).',
       parameters: {
         type: 'object',
         properties: {
@@ -759,6 +760,27 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
     validate: (args) => ({ ok: true, params: { limit: typeof args.limit === 'number' ? Math.round(args.limit) : 5 } }),
   },
   {
+    capabilityId: 'vic.notifications.reply',
+    actionName: 'Reply to Notification',
+    declaration: {
+      name: 'vic_notifications_reply',
+      description: 'Reply directly to a recent incoming notification (WhatsApp, SMS, etc.) using Android RemoteInput (requires owner approval).',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Sender name or app name of the notification to reply to.' },
+          message: { type: 'string', description: 'Reply text to send.' },
+        },
+        required: ['message'],
+      },
+    },
+    validate: (args) => {
+      const message = requireNonEmptyString(args, 'message');
+      if (!message) return { ok: false, error: 'Reply requires non-empty "message".' };
+      return { ok: true, params: { query: optionalString(args, 'query') ?? '', message } };
+    },
+  },
+  {
     capabilityId: 'vic.sms.read',
     actionName: 'Read SMS Inbox',
     declaration: {
@@ -773,6 +795,142 @@ const TOOL_SPECS: ToolSchemaSpec[] = [
       },
     },
     validate: (args) => ({ ok: true, params: { limit: typeof args.limit === 'number' ? Math.round(args.limit) : 5 } }),
+  },
+  {
+    capabilityId: 'vic.call.make',
+    actionName: 'Make Phone Call',
+    declaration: {
+      name: 'vic_call_make',
+      description: 'Place or dial a phone call on Android by phone number or contact name (requires owner approval).',
+      parameters: {
+        type: 'object',
+        properties: {
+          recipient: { type: 'string', description: 'Contact name or phone number to call.' },
+        },
+        required: ['recipient'],
+      },
+    },
+    validate: (args) => {
+      const recipient = requireNonEmptyString(args, 'recipient');
+      if (!recipient) return { ok: false, error: 'Phone call requires non-empty "recipient".' };
+      return { ok: true, params: { recipient, target: recipient } };
+    },
+  },
+  {
+    capabilityId: 'vic.message.send',
+    actionName: 'Send SMS Message',
+    declaration: {
+      name: 'vic_message_send',
+      description: 'Send an SMS text message on Android (requires owner approval).',
+      parameters: {
+        type: 'object',
+        properties: {
+          recipient: { type: 'string', description: 'Contact name or phone number.' },
+          message: { type: 'string', description: 'SMS body text.' },
+        },
+        required: ['recipient', 'message'],
+      },
+    },
+    validate: (args) => {
+      const recipient = requireNonEmptyString(args, 'recipient');
+      const message = requireNonEmptyString(args, 'message');
+      if (!recipient || !message) return { ok: false, error: 'SMS requires "recipient" and "message".' };
+      return { ok: true, params: { recipient, message, text: message } };
+    },
+  },
+  {
+    capabilityId: 'vic.message.draft',
+    actionName: 'Draft Message',
+    declaration: {
+      name: 'vic_message_draft',
+      description: 'Prepare an SMS/message draft on Android without sending.',
+      parameters: {
+        type: 'object',
+        properties: {
+          recipient: { type: 'string', description: 'Optional recipient name or number.' },
+          message: { type: 'string', description: 'Draft body text.' },
+        },
+        required: ['message'],
+      },
+    },
+    validate: (args) => {
+      const message = requireNonEmptyString(args, 'message');
+      if (!message) return { ok: false, error: 'Draft requires non-empty "message".' };
+      return { ok: true, params: { recipient: optionalString(args, 'recipient') ?? '', message, text: message } };
+    },
+  },
+  {
+    capabilityId: 'vic.file.write',
+    actionName: 'Write File',
+    declaration: {
+      name: 'vic_file_write',
+      description: 'Save a text file inside Victor scoped device storage (requires owner approval).',
+      parameters: {
+        type: 'object',
+        properties: {
+          file: { type: 'string', description: 'Safe filename (e.g. notes.txt).' },
+          content: { type: 'string', description: 'Text content to write.' },
+        },
+        required: ['file', 'content'],
+      },
+    },
+    validate: (args) => {
+      const file = requireNonEmptyString(args, 'file');
+      const content = typeof args.content === 'string' ? args.content : '';
+      if (!file) return { ok: false, error: 'File write requires non-empty "file".' };
+      return { ok: true, params: { file, content } };
+    },
+  },
+  {
+    capabilityId: 'vic.notification.send',
+    actionName: 'Send Local Notification',
+    declaration: {
+      name: 'vic_notification_send',
+      description: 'Display a local notification on the paired Android device.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Notification title.' },
+          body: { type: 'string', description: 'Notification body text.' },
+        },
+        required: ['title', 'body'],
+      },
+    },
+    validate: (args) => {
+      const title = requireNonEmptyString(args, 'title');
+      const body = requireNonEmptyString(args, 'body');
+      if (!title || !body) return { ok: false, error: 'Notification requires "title" and "body".' };
+      return { ok: true, params: { title, body } };
+    },
+  },
+  {
+    capabilityId: 'vic.screen.interact',
+    actionName: 'Screen Interaction',
+    declaration: {
+      name: 'vic_screen_interact',
+      description: 'Perform an approved Accessibility UI action on Android (tap, type, home, back, recents). Requires owner approval.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', description: 'tap, type, home, back, or recents.' },
+          target: { type: 'string', description: 'Button/element label for tap.' },
+          text: { type: 'string', description: 'Text to type for type action.' },
+        },
+        required: ['action'],
+      },
+    },
+    validate: (args) => {
+      const action = requireNonEmptyString(args, 'action')?.toLowerCase();
+      if (!action) return { ok: false, error: 'Screen interaction requires "action".' };
+      return {
+        ok: true,
+        params: {
+          action,
+          ...(optionalString(args, 'target') ? { target: optionalString(args, 'target') } : {}),
+          ...(optionalString(args, 'text') ? { text: optionalString(args, 'text') } : {}),
+        },
+      };
+    },
   },
   {
     capabilityId: 'vic.whatsapp.send',
@@ -884,10 +1042,21 @@ function buildDeviceActionEnvelope(
       stringParams[k] = String(v);
     }
   }
+  const target =
+    (stringParams.appName ||
+      stringParams.app ||
+      stringParams.target ||
+      stringParams.recipient ||
+      stringParams.destination ||
+      stringParams.setting ||
+      stringParams.file ||
+      stringParams.path ||
+      stringParams.title) ?? undefined;
   return {
     type: capabilityId,
     executionId,
     capabilityId,
+    target,
     params: stringParams,
   };
 }

@@ -55,6 +55,7 @@ object DeviceExecutionPolicy {
         "vic.call.make",
         "vic.message.send",
         "vic.whatsapp.send",
+        "vic.notifications.reply",
         "vic.file.write",
         "vic.screen.interact",
         "vic.memory.delete"
@@ -97,6 +98,7 @@ object DeviceExecutionPolicy {
             "alarm_manage", "show_alarms" -> "vic.alarm.manage"
             "whatsapp_send", "send_whatsapp" -> "vic.whatsapp.send"
             "notifications_read", "read_notifications" -> "vic.notifications.read"
+            "notifications_reply", "reply_notification" -> "vic.notifications.reply"
             "sms_read", "read_sms" -> "vic.sms.read"
             "send_notification" -> "vic.notification.send"
             "device_info" -> "vic.device.info"
@@ -272,6 +274,7 @@ class DeviceActionExecutor(private val context: Context) {
                 "vic.alarm.manage" -> executeAlarmManage(executionId, capabilityId, action, startMs)
                 "vic.whatsapp.send" -> executeWhatsAppSend(executionId, capabilityId, action, startMs)
                 "vic.notifications.read" -> executeReadNotifications(executionId, capabilityId, action, startMs)
+                "vic.notifications.reply" -> executeReplyNotification(executionId, capabilityId, action, startMs)
                 "vic.sms.read" -> executeReadSms(executionId, capabilityId, action, startMs)
                 "vic.file.write" -> executeFileWrite(executionId, capabilityId, action, startMs)
                 "vic.notification.send" -> executeSendNotification(executionId, capabilityId, action, startMs)
@@ -1517,6 +1520,47 @@ class DeviceActionExecutor(private val context: Context) {
             executionId, capId, "succeeded", true, "notification_listener_buffer",
             "Recent notifications:\n$summary",
             mapOf("count" to items.size.toString()),
+            durationMs = System.currentTimeMillis() - startMs
+        )
+    }
+
+    private fun executeReplyNotification(
+        executionId: String,
+        capId: String,
+        action: ActionPayload,
+        startMs: Long
+    ): DeviceExecutionResult {
+        if (!VictorNotificationListenerService.isConnected) {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+            }
+            return DeviceExecutionResult(
+                executionId, capId, "denied", false, "notification_listener_check",
+                "Notification Access is not enabled. Opened settings — enable Victor Notification Listener and try again.",
+                error = "NOTIFICATION_LISTENER_DISABLED",
+                durationMs = System.currentTimeMillis() - startMs
+            )
+        }
+        val query = action.params["query"] ?: action.params["recipient"] ?: action.target ?: ""
+        val message = action.params["message"] ?: action.params["text"] ?: ""
+        if (message.isBlank()) {
+            return DeviceExecutionResult(
+                executionId, capId, "failed", false, "notification_reply_validation",
+                "Reply message text is empty.",
+                error = "EMPTY_REPLY_MESSAGE",
+                durationMs = System.currentTimeMillis() - startMs
+            )
+        }
+        val sent = VictorNotificationListenerService.replyToLatest(context, query, message)
+        return DeviceExecutionResult(
+            executionId, capId, if (sent) "succeeded" else "failed", sent, "notification_remote_input_reply",
+            if (sent) "Reply sent to notification matching '${query.ifBlank { "latest" }}'."
+            else "No replyable notification found matching '${query.ifBlank { "latest" }}'.",
+            mapOf("query" to query, "sent" to sent.toString()),
+            error = if (sent) null else "NO_REPLYABLE_NOTIFICATION",
             durationMs = System.currentTimeMillis() - startMs
         )
     }

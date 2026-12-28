@@ -137,6 +137,7 @@ const DEVICE_EXECUTION_CAPABILITIES = new Set([
   'vic.alarm.manage',
   'vic.whatsapp.send',
   'vic.notifications.read',
+  'vic.notifications.reply',
   'vic.sms.read',
   'vic.notification.send',
   'vic.device.info',
@@ -183,6 +184,8 @@ function mapCapabilityToDeviceActionType(capabilityId: string): string {
       return 'whatsapp_send';
     case 'vic.notifications.read':
       return 'notifications_read';
+    case 'vic.notifications.reply':
+      return 'notifications_reply';
     case 'vic.sms.read':
       return 'sms_read';
     case 'vic.notification.send':

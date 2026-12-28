@@ -5,12 +5,33 @@ import { victorData } from '@/lib/victor/services'
 import { AVAILABILITY_LABELS } from '@/lib/victor/category-labels'
 import type { Capability } from '@/lib/victor/types'
 import { KEYS, refresh, useCapabilities } from '@/lib/victor/use-victor-data'
-import { Badge, EmptyState, FilterChip, LoadingText, Panel, StatTile, StatusMessage } from '../ui/primitives'
+import { Badge, Button, EmptyState, FilterChip, LoadingText, Panel, StatTile, StatusMessage } from '../ui/primitives'
 
 export function CommandIntelligence() {
   const { data: capabilities } = useCapabilities()
   const [kind, setKind] = useState<Capability['kind'] | 'all'>('all')
   const [error, setError] = useState<string | null>(null)
+  const [packHistory, setPackHistory] = useState<string | null>(null)
+  const [systemStatus, setSystemStatus] = useState<string | null>(null)
+  const [profileInfo, setProfileInfo] = useState<string | null>(null)
+  const [plansSummary, setPlansSummary] = useState<string | null>(null)
+  const [productivityInfo, setProductivityInfo] = useState<string | null>(null)
+  const [busyPanel, setBusyPanel] = useState<string | null>(null)
+
+  async function inspectEndpoint(key: string, url: string, setter: (val: string) => void) {
+    setBusyPanel(key)
+    setError(null)
+    try {
+      const res = await fetch(url, { cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `Failed to load ${url}`)
+      setter(JSON.stringify(data, null, 2).slice(0, 1200))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : `Could not fetch ${url}.`)
+    } finally {
+      setBusyPanel(null)
+    }
+  }
 
   if (!capabilities) return <LoadingText>Loading capabilities…</LoadingText>
 
@@ -96,6 +117,47 @@ export function CommandIntelligence() {
             ))}
           </div>
         )}
+      </Panel>
+
+      <Panel
+        title="Backend Operations & Diagnostics"
+        description="Direct live panels for Packs History, System Health, Profile, Plans, and Productivity Summary APIs."
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" disabled={busyPanel === 'packs'} onClick={() => void inspectEndpoint('packs', '/api/victor/packs/history', setPackHistory)}>
+            {busyPanel === 'packs' ? 'Loading…' : 'Load Skill/Pack History'}
+          </Button>
+          <Button variant="ghost" disabled={busyPanel === 'system'} onClick={() => void inspectEndpoint('system', '/api/victor/system', setSystemStatus)}>
+            {busyPanel === 'system' ? 'Loading…' : 'System Diagnostics'}
+          </Button>
+          <Button variant="ghost" disabled={busyPanel === 'profile'} onClick={() => void inspectEndpoint('profile', '/api/victor/profile', setProfileInfo)}>
+            {busyPanel === 'profile' ? 'Loading…' : 'Owner Profile'}
+          </Button>
+          <Button variant="ghost" disabled={busyPanel === 'plans'} onClick={() => void inspectEndpoint('plans', '/api/plans', setPlansSummary)}>
+            {busyPanel === 'plans' ? 'Loading…' : 'Load Plans'}
+          </Button>
+          <Button variant="ghost" disabled={busyPanel === 'prod'} onClick={() => void inspectEndpoint('prod', '/api/productivity/summary', setProductivityInfo)}>
+            {busyPanel === 'prod' ? 'Loading…' : 'Productivity Summary'}
+          </Button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {packHistory && (
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border bg-black/40 p-3 text-xs text-muted-foreground">{packHistory}</pre>
+          )}
+          {systemStatus && (
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border bg-black/40 p-3 text-xs text-muted-foreground">{systemStatus}</pre>
+          )}
+          {profileInfo && (
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border bg-black/40 p-3 text-xs text-muted-foreground">{profileInfo}</pre>
+          )}
+          {plansSummary && (
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border bg-black/40 p-3 text-xs text-muted-foreground">{plansSummary}</pre>
+          )}
+          {productivityInfo && (
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border bg-black/40 p-3 text-xs text-muted-foreground">{productivityInfo}</pre>
+          )}
+        </div>
       </Panel>
     </div>
   )
