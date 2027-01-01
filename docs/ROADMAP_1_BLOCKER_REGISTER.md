@@ -2,15 +2,15 @@
 
 **Last Updated:** 1 January 2027 (IST)
 
-| ID | Severity | Type | Description & Current Status | Unblock Action |
-|---|---|---|---|---|
-| ~~**BLK-03**~~ | ~~HIGH~~ | ~~DB Migration~~ | **RESOLVED & LIVE-VERIFIED (`B1`/`B2`).** Backup verified (`807,252` B, 22 tables, 768 rows, SHA-256 `D5581306...`); `20261231000001_phase3_pgvector_and_hardening.sql` applied cleanly (`exit 0`). | None |
-| ~~**BLK-08**~~ | ~~LOW~~ | ~~Doc/Registry Drift~~ | **RESOLVED (`P4-BLK08`).** Registered `vic.task.create`, `vic.knowledge.search`, `vic.knowledge.ingest` in `BUILTIN_CAPABILITIES` (`53` total, `6/6` `SKILL.md` match). | None |
-| **BLK-01** | **MEDIUM** *(downgraded from CRITICAL)* | Cleanup (`C2`) | Executable PIN `1234`, `"Owner PIN: 1234"` hint, `localStorage` key storage, and fake `ingestDoc()` alert removed in-place from `apps/desktop/cockpit.html`. Directory still exists pending deletion. | Approve **`C2`** to delete `apps/desktop/`. |
-| **BLK-02** | **HIGH** | Approval-Gated Deploy | Live Vercel `GET https://web-kappa-three-yxcipefm7j.vercel.app/api/victor/gateway` returns **HTTP 401**. Verified local changes committed for `E1` prep. | Authorize **`E1` Vercel production deploy** + run 10-point smoke test. |
-| **BLK-04** | **MEDIUM** | Missing Credentials (`E2`) | `.env.local` lacks `GROQ_API_KEY`, `BRAVE_SEARCH_API_KEY`, `RESEND_API_KEY`, `OPENAI_API_KEY`. Only `GEMINI_API_KEY` and Supabase keys are configured. | Supply optional keys (**`E2`**) or defer. |
-| **BLK-05** | **MEDIUM** | Missing Hardware (`D1`) | `adb devices -l` is empty. Physical Xiaomi (`89o7dmivnjqwmzf6`, Android 14 / API 34) required to verify `app-debug.apk` (`71,345,286` B, SHA-256 `7C6ED9D6...`), overlay/call/camera/contacts permissions, wake word, barge-in, `hi-IN`/`gu-IN` STT, and TTS persistence. | Attach Xiaomi & approve **`D1`** (`adb install -r`). |
-| **BLK-06** | **MEDIUM** | Owner Decision (`D2`) | Only debug APK exists; no release keystore created (`MF-06`). | Decide release keystore custody (**`D2`**). |
-| **BLK-07** | **MEDIUM** | Approval-Gated Cleanup | `C1`–`C9` items remain on disk (none deleted without authorization). | Approve **`C1`, `C3`–`C9`**. |
-| **BLK-09** | **LOW** | Dead Core Exports | `ResponseSelfEvaluator` and `pruneExpiredMemories` have 0 active callers. (`deleted_at` now live on DB, so retention pruning is unblocked.) | Wire or remove after `F1` policy decision. |
-| **BLK-10** | **LOW** | Policy Decision (`F1`) | `deleted_at` is now **live** on `memories` and `productivity_items`, so 30-day soft-delete is technically ready. Policy remains strict **L3 approval** until owner decides. | Decide **`F1`** (keep L3 vs. 30-day soft-delete). |
+| ID | Severity | Status | Summary & Exact Unblock Action |
+|---|---|---|---|
+| ~~**BLK-02**~~ | ~~HIGH~~ | **RESOLVED (LIVE)** | Vercel prod `GET /api/victor/gateway` now returns **`HTTP 200`** with security headers. |
+| ~~**BLK-03**~~ | ~~HIGH~~ | **RESOLVED (LIVE)** | `B1` backup verified + `B2` Phase 3 migration applied & verified on `seaicpwexrhauggyvsjl`. |
+| ~~**BLK-08**~~ | ~~LOW~~ | **RESOLVED** | `vic.task.create`, `vic.knowledge.search`, `vic.knowledge.ingest` registered in `BUILTIN_CAPABILITIES` **and** implemented with read-back adapters in `BUILTIN_ADAPTERS`. |
+| **BLK-01** | **LOW** *(in-place remediated)* | Awaiting **`C2`** | `apps/desktop/cockpit.html` disabled in-place (PIN `1234`, `localStorage` key, fake alert removed). Approve `C2` to delete `apps/desktop/`. |
+| **BLK-04** | **MEDIUM** | Awaiting **`E2`** | Missing in `.env.local` & Vercel prod: `GROQ_API_KEY`, `BRAVE_SEARCH_API_KEY`, `RESEND_API_KEY`, `OPENAI_API_KEY`. Only `GEMINI_API_KEY` is configured (required core LLM). |
+| **BLK-05** | **MEDIUM** | Awaiting Owner Physical Test (**`D1`**) | APK installed & running cleanly (`PID=24058`, 0 crashes). Denied OS perms: `SYSTEM_ALERT_WINDOW`, `CALL_PHONE`, `CAMERA`, `READ_CONTACTS`. Owner must grant & test wake word, barge-in, `hi-IN`/`gu-IN` STT, and TTS persistence interactively. |
+| **BLK-06** | **MEDIUM** | Awaiting **`D2`** | No release keystore (`MF-06`). Owner must decide key custody/backup before generating. |
+| **BLK-07** | **MEDIUM** | Awaiting **`C1`–`C9`** | Obsolete files remain on disk pending explicit approval. |
+| **BLK-10** | **LOW** | Awaiting **`F1`** | Strict **L3 approval** (current) vs. **30-day soft-delete** (`deleted_at` now live on DB). Approve selection to wire `pruneExpiredMemories`. |
+| **BLK-11** | **LOW** | Authenticated Prod Probe | Authenticated owner-session LLM/SSE latency & cross-device sync probe requires an interactive owner login token. |
