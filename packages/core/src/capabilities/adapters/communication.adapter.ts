@@ -92,6 +92,12 @@ export const emailSendAdapter: CapabilityAdapter = {
           verified: true,
           verificationLevel: 'external_receipt',
           verifier: 'ResendEmailAPI',
+          receipt: {
+            provider: 'resend',
+            messageId: resData.id ?? null,
+            to,
+            status: res.status,
+          },
         },
       };
     }
@@ -111,6 +117,11 @@ export const emailSendAdapter: CapabilityAdapter = {
           verified: true,
           verificationLevel: 'external_receipt',
           verifier: 'EmailWebhook',
+          receipt: {
+            provider: 'webhook',
+            to,
+            status: res.status,
+          },
         },
       };
     }

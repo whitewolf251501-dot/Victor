@@ -26,6 +26,7 @@ import com.velmora.vic.companion.CompanionStateController
 import com.velmora.vic.overlay.VictorLocalAssetClient
 import com.velmora.vic.ui.theme.VictorCyan
 import com.velmora.vic.ui.theme.VictorTextTertiary
+import kotlinx.coroutines.delay
 
 enum class Companion3DState {
     IDLE,
@@ -64,6 +65,15 @@ fun WolfCompanion3DView(
             Companion3DState.SPEAKING -> CompanionState.SPEAKING
             Companion3DState.CELEBRATING -> CompanionState.CELEBRATING
             Companion3DState.IDLE, Companion3DState.WALKING -> CompanionState.IDLE
+        }
+    }
+
+    LaunchedEffect(enable3D, isLoaded, has3DError) {
+        if (enable3D && !isLoaded && !has3DError) {
+            delay(3500L)
+            if (!isLoaded) {
+                has3DError = true
+            }
         }
     }
 

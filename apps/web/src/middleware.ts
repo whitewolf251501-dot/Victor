@@ -62,7 +62,9 @@ export async function middleware(request: NextRequest) {
     pathname === '/login' ||
     pathname === '/setup' ||
     pathname.startsWith('/api/auth') ||
-    (pathname === '/api/devices/pair' && request.method === 'POST');
+    (pathname === '/api/devices/pair' && request.method === 'POST') ||
+    (pathname === '/api/victor/gateway' &&
+      (request.method === 'GET' || request.method === 'OPTIONS'));
 
   const screenLocked = request.cookies.get('victor_screen_locked')?.value === '1';
 
@@ -98,6 +100,6 @@ export const config = {
      * - favicon.ico (favicon file)
      * - static asset extensions
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|glb)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest\\.json|sw\\.js|offline\\.html|.*\\.(?:svg|png|jpg|jpeg|gif|webp|glb)$).*)',
   ],
 };

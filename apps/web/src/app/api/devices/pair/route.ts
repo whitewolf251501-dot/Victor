@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/admin';
 import { DeviceRegistry, PairingProtocol } from '@victor/core';
-import { authenticateRequest } from '@/lib/victor/gateway-core';
+import { authenticateRequest, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
 import type { OwnerId, DeviceType } from '@victor/shared';
 
 export async function POST(request: NextRequest) {
@@ -42,6 +42,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ pairing: pairingRequest }, { status: 201 });
     } else if (body.action === 'claim') {
       // 2. New device claims a pairing code (does not require pre-existing session)
+      // Rate-limit unauthenticated claim attempts to mitigate 6-digit code brute force.
+      const rateLimited = enforceRouteRateLimit(request, {
+        routeKey: 'devices:pair:claim',
+        maxRequests: 10,
+        windowMs: 60_000,
+      });
+      if (rateLimited) return rateLimited;
+
       // Use service client server-side to validate & atomically consume the single-use code without weakening RLS
       if (!body.code || typeof body.code !== 'string') {
         return NextResponse.json({ error: 'Pairing code is required.' }, { status: 400 });

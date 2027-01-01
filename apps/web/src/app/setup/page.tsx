@@ -217,7 +217,7 @@ export default function SetupWizardPage() {
         message: `Verified (${testData.latency_ms}ms) & activated! Victor is live.`,
       });
       setTimeout(() => {
-        router.push('/chat');
+        router.push('/command');
       }, 1500);
     } catch (err: any) {
       setAiStatus({ success: false, message: err.message || 'Activation failed.' });
@@ -605,10 +605,10 @@ export default function SetupWizardPage() {
 
                   <button
                     type="button"
-                    onClick={() => router.push('/chat')}
+                    onClick={() => router.push('/command')}
                     className="px-4 py-2 bg-[#1a1a24] hover:bg-[#252533] text-xs font-mono rounded-lg border border-[#2a2a3a]"
                   >
-                    Skip to Chat →
+                    Skip to Command →
                   </button>
                 </div>
               </div>

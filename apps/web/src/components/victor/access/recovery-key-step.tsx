@@ -31,11 +31,11 @@ export function RecoveryKeyStep({ recoveryKey, onComplete }: { recoveryKey: stri
 
   function downloadKey() {
     const contents = [
-      'Victor prototype recovery key',
+      'Victor recovery key',
       '',
       recoveryKey,
       '',
-      'Keep this file somewhere private. The prototype shows this key once and does not store it outside this tab.',
+      'Keep this file somewhere private. Victor displays this recovery key once and stores only a cryptographic hash server-side.',
     ].join('\n')
     const url = URL.createObjectURL(new Blob([contents], { type: 'text/plain' }))
     const link = document.createElement('a')

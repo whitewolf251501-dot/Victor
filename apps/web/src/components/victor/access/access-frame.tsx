@@ -20,7 +20,7 @@ export function AccessFrame({
         </div>
         {children}
         <p className="text-xs text-muted-foreground text-pretty">
-          Prototype access only. Credentials stay in this browser tab and are not a secure authentication system.
+          Protected owner session. Credentials are verified server-side and never stored in browser storage.
         </p>
       </div>
     </main>

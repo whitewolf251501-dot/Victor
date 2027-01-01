@@ -98,17 +98,9 @@ export function CommandIntelligence() {
                       <div className="flex shrink-0 flex-wrap items-center gap-3">
                         <Badge tone="neutral">{capability.kind === 'tool' ? 'Tool' : 'Skill'}</Badge>
                         <Badge tone={capability.availability === 'planned' ? 'violet' : 'warning'}>{AVAILABILITY_LABELS[capability.availability]}</Badge>
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            role="switch"
-                            checked={capability.approvalRequired}
-                            onChange={(event) => setApprovalRequired(capability, event.target.checked)}
-                            aria-label={`Require approval for ${capability.name}`}
-                            className="size-4 accent-primary"
-                          />
-                          Approval
-                        </label>
+                        <Badge tone={capability.approvalRequired ? 'cyan' : 'success'}>
+                          {capability.approvalRequired ? 'VTE approval required' : 'Auto-allowed'}
+                        </Badge>
                       </div>
                     </li>
                   ))}

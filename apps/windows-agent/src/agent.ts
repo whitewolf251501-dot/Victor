@@ -92,7 +92,7 @@ export async function pairWithServer(params: {
     serverUrl: baseUrl,
     pairedAt: new Date().toISOString(),
     allowedRoots: params.allowedRoots ?? [],
-    allowedCommands: params.allowedCommands ?? ['node', 'git'],
+    allowedCommands: params.allowedCommands ?? ['git'],
   };
 
   savePairingRecord(record, params.dataDir);

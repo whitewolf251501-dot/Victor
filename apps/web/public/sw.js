@@ -43,6 +43,8 @@ self.addEventListener('fetch', (event) => {
 
       if (event.request.headers.get('accept')?.includes('application/json')) {
         return new Response(JSON.stringify({ error: 'Victor is offline. Reconnecting...' }), {
+          status: 503,
+          statusText: 'Service Unavailable',
           headers: { 'Content-Type': 'application/json' },
         });
       }

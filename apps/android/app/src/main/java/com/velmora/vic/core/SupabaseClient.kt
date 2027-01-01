@@ -183,7 +183,11 @@ object VicSessionManager {
 
     suspend fun clearSession(context: Context) {
         cachedAccessToken = null
-        SecureCredentialStore.clearAll(context)
+        // Scope cleanup strictly to auth/session secrets so user API keys (e.g. Groq) are preserved across sign-out.
+        SecureCredentialStore.removeSecret(context, SECURE_ACCESS_TOKEN_KEY)
+        SecureCredentialStore.removeSecret(context, SECURE_REFRESH_TOKEN_KEY)
+        SecureCredentialStore.removeSecret(context, SECURE_USER_EMAIL_KEY)
+        SecureCredentialStore.removeSecret(context, SECURE_TRUSTED_DEVICE_KEY)
         context.dataStore.edit { prefs ->
             prefs.remove(LEGACY_ACCESS_TOKEN_KEY)
             prefs.remove(LEGACY_REFRESH_TOKEN_KEY)

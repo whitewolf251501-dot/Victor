@@ -392,6 +392,8 @@ function OwnerSignInView({
       } else {
         setMessage(data.error || 'Authentication failed.')
       }
+    } catch {
+      setMessage('Network error: could not reach Victor auth server. Check your connection and try again.')
     } finally {
       setSubmitting(false)
     }
@@ -434,6 +436,8 @@ function OwnerSignInView({
       } else {
         setMessage(data.error || 'Recovery failed.')
       }
+    } catch {
+      setMessage('Network error: could not reach Victor recovery server. Check your connection and try again.')
     } finally {
       setSubmitting(false)
     }

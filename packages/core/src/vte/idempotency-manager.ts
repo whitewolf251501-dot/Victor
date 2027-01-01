@@ -34,7 +34,35 @@ export class IdempotencyManager {
     ttlSeconds: number = 86400 // 24 hours
   ): Promise<BeginExecutionResult> {
     const memoryKey = `${ownerId}:${idempotencyKey}`;
-    const existing = this.inMemoryRecords.get(memoryKey);
+    let existing = this.inMemoryRecords.get(memoryKey);
+
+    if (!existing && this.supabase) {
+      try {
+        const { data } = await this.supabase
+          .from('idempotency_records')
+          .select('idempotency_key, owner_id, capability_id, payload_hash, execution_id, status, result, created_at, expires_at')
+          .eq('owner_id', ownerId)
+          .eq('idempotency_key', idempotencyKey)
+          .maybeSingle();
+
+        if (data) {
+          existing = {
+            idempotencyKey: data.idempotency_key,
+            ownerId: data.owner_id,
+            capabilityId: data.capability_id,
+            payloadHash: data.payload_hash,
+            executionId: data.execution_id,
+            status: data.status,
+            result: data.result ?? undefined,
+            createdAt: data.created_at,
+            expiresAt: data.expires_at,
+          };
+          this.inMemoryRecords.set(memoryKey, existing);
+        }
+      } catch (err) {
+        console.error('[IdempotencyManager] Error reading record from Supabase:', err);
+      }
+    }
 
     if (existing) {
       if (existing.payloadHash !== payloadHash) {
@@ -75,6 +103,24 @@ export class IdempotencyManager {
     };
 
     this.inMemoryRecords.set(memoryKey, record);
+    if (this.supabase) {
+      try {
+        await this.supabase.from('idempotency_records').upsert(
+          {
+            owner_id: ownerId,
+            idempotency_key: idempotencyKey,
+            capability_id: capabilityId,
+            payload_hash: payloadHash,
+            execution_id: executionId,
+            status: 'pending',
+            expires_at: expiresAt,
+          },
+          { onConflict: 'owner_id,idempotency_key' }
+        );
+      } catch (err) {
+        console.error('[IdempotencyManager] Error persisting pending record:', err);
+      }
+    }
     return { allowed: true };
   }
 
@@ -92,6 +138,17 @@ export class IdempotencyManager {
       existing.status = 'completed';
       existing.result = result;
     }
+    if (this.supabase) {
+      try {
+        await this.supabase
+          .from('idempotency_records')
+          .update({ status: 'completed', result })
+          .eq('owner_id', ownerId)
+          .eq('idempotency_key', idempotencyKey);
+      } catch (err) {
+        console.error('[IdempotencyManager] Error committing record:', err);
+      }
+    }
   }
 
   /**
@@ -106,6 +163,17 @@ export class IdempotencyManager {
     const existing = this.inMemoryRecords.get(memoryKey);
     if (existing) {
       existing.status = 'failed';
+    }
+    if (this.supabase) {
+      try {
+        await this.supabase
+          .from('idempotency_records')
+          .update({ status: 'failed', error })
+          .eq('owner_id', ownerId)
+          .eq('idempotency_key', idempotencyKey);
+      } catch (err) {
+        console.error('[IdempotencyManager] Error failing record:', err);
+      }
     }
   }
 

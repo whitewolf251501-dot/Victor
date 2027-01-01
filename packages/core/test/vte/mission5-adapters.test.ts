@@ -205,9 +205,24 @@ describe('Mission 5: Real Builtin Adapters & VTE Supabase Approval Lifecycle', (
     assert.equal(executed.success, true);
     assert.ok(db.rows.pending_approvals[0].consumed_at);
 
-    // Also verify real vic.memory.delete deletes from DB cleanly
-    const memDel = await invoker2.invoke(
+    // Also verify real vic.memory.delete enforces L3 approval before deleting from DB
+    const memDelStaged = await invoker2.invoke(
       { capabilityId: 'vic.memory.delete', params: { id: 'mem-to-del' } },
+      ownerCtx
+    );
+    assert.equal(memDelStaged.success, false);
+    assert.equal(memDelStaged.state, 'approval_required');
+    assert.equal(db.rows.memories.length, 1);
+
+    const memDelTokenMatch = /Token:\s*([^)]+)\)/i.exec(memDelStaged.error ?? '');
+    const memDelToken = memDelTokenMatch?.[1];
+    assert.ok(memDelToken);
+
+    const memDelConfirmed = await engine2.confirmApproval(memDelToken!, ownerCtx.ownerId, { id: 'mem-to-del' });
+    assert.equal(memDelConfirmed, true);
+
+    const memDel = await invoker2.invoke(
+      { capabilityId: 'vic.memory.delete', params: { id: 'mem-to-del' }, approvalToken: memDelToken },
       ownerCtx
     );
     assert.equal(memDel.success, true);

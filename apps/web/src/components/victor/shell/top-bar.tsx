@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Lock, LogOut } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { WORKSPACES } from '@/lib/victor/modules'
@@ -19,6 +20,39 @@ export function TopBar({
 }) {
   const router = useRouter()
   const workspaceIds = Object.keys(WORKSPACES) as WorkspaceId[]
+  const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking')
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    async function checkHealth() {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (active) setHealth('offline')
+        return
+      }
+      try {
+        const res = await fetch('/api/victor/gateway', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (active) setHealth(res.ok ? 'online' : 'offline')
+      } catch {
+        if (active && !controller.signal.aborted) setHealth('offline')
+      }
+    }
+    void checkHealth()
+    const onOnline = () => void checkHealth()
+    const onOffline = () => { if (active) setHealth('offline') }
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      active = false
+      controller.abort()
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
 
   async function handleSignOut() {
     await fetch('/api/auth/owner/logout', {
@@ -30,13 +64,19 @@ export function TopBar({
     router.refresh()
   }
 
+  const badgeTone = health === 'online' ? 'success' : health === 'offline' ? 'danger' : 'neutral'
+  const badgeFull =
+    health === 'online' ? 'Victor Core · Online' : health === 'offline' ? 'Victor Core · Offline' : 'Victor Core · Checking'
+  const badgeShort =
+    health === 'online' ? 'Online' : health === 'offline' ? 'Offline' : 'Checking'
+
   return (
     <header className="glass-panel sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border px-3 sm:px-5">
       <VictorMark />
       <span aria-hidden="true" className="hidden h-5 w-px bg-border min-[720px]:block" />
-      <Badge tone="success">
-        <span className="hidden min-[720px]:inline">Victor Core · Connected</span>
-        <span className="min-[720px]:hidden">Connected</span>
+      <Badge tone={badgeTone}>
+        <span className="hidden min-[720px]:inline">{badgeFull}</span>
+        <span className="min-[720px]:hidden">{badgeShort}</span>
       </Badge>
       <div role="group" aria-label="Workspace" className="ml-auto flex items-center gap-1 rounded-full border border-border bg-surface-2/80 p-1">
         {workspaceIds.map((id) => {

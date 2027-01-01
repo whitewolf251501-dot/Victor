@@ -13,14 +13,20 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.velmora.vic.core.dataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 object VoiceOutputManager : TextToSpeech.OnInitListener {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pendingUtterance: String? = null
     private var tts: TextToSpeech? = null
     private var appContext: Context? = null
     private var audioManager: AudioManager? = null
@@ -47,9 +53,20 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
     private var currentPitch = 0.95f
     private var currentLangTag = "en-IN"
 
+    fun getCurrentLanguageTag(): String = currentLangTag
+
     fun initialize(context: Context) {
         appContext = context.applicationContext
         audioManager = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        appContext?.let { ctx ->
+            ioScope.launch {
+                val prefs = ctx.dataStore.data.firstOrNull()
+                val savedRate = prefs?.get(TTS_RATE_KEY)
+                val savedPitch = prefs?.get(TTS_PITCH_KEY)
+                val savedLang = prefs?.get(TTS_LANG_KEY)
+                updateVoiceParams(rate = savedRate, pitch = savedPitch, langTag = savedLang)
+            }
+        }
         if (tts == null) {
             tts = TextToSpeech(appContext, this)
         }
@@ -94,6 +111,10 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
 
                 isInitialized = true
                 initError = null
+                pendingUtterance?.let { queued ->
+                    pendingUtterance = null
+                    speak(queued)
+                }
             }
         } else {
             isInitialized = false
@@ -126,6 +147,11 @@ object VoiceOutputManager : TextToSpeech.OnInitListener {
 
     fun speak(text: String) {
         if (!isInitialized || tts == null) {
+            val cleaned = cleanTextForSpeech(text)
+            if (cleaned.isNotBlank() && initError == null) {
+                pendingUtterance = cleaned
+                return
+            }
             VoiceSessionCoordinator.onError(initError ?: "Text-to-Speech engine is not ready on this device.")
             return
         }

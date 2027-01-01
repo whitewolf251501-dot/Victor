@@ -2,7 +2,7 @@
   "name": "Victor",
   "short_name": "VIC",
   "description": "Private owner-controlled personal AI companion and execution system.",
-  "start_url": "/chat",
+  "start_url": "/command",
   "display": "standalone",
   "background_color": "#0a0a0f",
   "theme_color": "#0a0a0f",

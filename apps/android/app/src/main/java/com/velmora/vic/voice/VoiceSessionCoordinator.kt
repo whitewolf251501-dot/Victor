@@ -46,7 +46,7 @@ object VoiceSessionCoordinator {
     val snapshot: StateFlow<VoiceCoordinatorSnapshot> = _snapshot.asStateFlow()
 
     private val lastActivationAtMs = AtomicLong(0L)
-    private const val MIN_ACTIVATION_DEBOUNCE_MS = 1200L
+    private const val MIN_ACTIVATION_DEBOUNCE_MS = 450L
 
     @Volatile
     var onPauseWakeWordRequested: (() -> Unit)? = null
@@ -193,15 +193,20 @@ object VoiceSessionCoordinator {
 
     fun interruptSpeech() {
         VoiceOutputManager.stop()
-        if (_snapshot.value.pipelineState == VoicePipelineState.SPEAKING) {
+        val wasSpeaking = _snapshot.value.pipelineState == VoicePipelineState.SPEAKING
+        if (wasSpeaking) {
+            val resumeWake = _snapshot.value.wakeWordActive
             _snapshot.update {
                 it.copy(
-                    pipelineState = VoicePipelineState.INTERRUPTED,
+                    pipelineState = if (resumeWake) VoicePipelineState.WAKE_LISTENING else VoicePipelineState.IDLE,
                     activeSource = null
                 )
             }
             if (CompanionStateController.getState() == CompanionState.SPEAKING) {
                 CompanionStateController.transition(CompanionState.IDLE)
+            }
+            if (resumeWake) {
+                onResumeWakeWordRequested?.invoke()
             }
         }
     }

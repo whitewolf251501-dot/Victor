@@ -68,13 +68,17 @@ export async function retrieveRelevantMemories(
     let { data, error } = await supabase
       .from('memories')
       .select('id, owner_id, category, content, importance, provenance, confidence, source, source_ref, embedding, embedding_model, embedding_version, created_at, updated_at')
-      .eq('owner_id', ownerId);
+      .eq('owner_id', ownerId)
+      .order('updated_at', { ascending: false })
+      .limit(500);
 
     if (error && error.message?.toLowerCase().includes('embedding')) {
       const fallback = await supabase
         .from('memories')
         .select('id, owner_id, category, content, importance, provenance, confidence, source, source_ref, embedding_model, embedding_version, created_at, updated_at')
-        .eq('owner_id', ownerId);
+        .eq('owner_id', ownerId)
+        .order('updated_at', { ascending: false })
+        .limit(500);
       data = fallback.data as any;
       error = fallback.error;
     }

@@ -67,29 +67,9 @@ function AccessMethods() {
 
       <div className="mt-5 space-y-3">
         {message && <StatusMessage tone="danger">{message}</StatusMessage>}
-        {newKey ? (
-          <div className="space-y-3 rounded-xl border border-warning/30 bg-warning/10 p-4">
-            <p className="text-sm text-warning text-pretty">Your new recovery key. It replaces the previous one and is shown once.</p>
-            <code className="block break-all select-all rounded-lg border border-border bg-background p-3 font-mono text-sm text-primary">{newKey}</code>
-            <Button variant="secondary" onClick={() => setNewKey(null)}>
-              I have saved it
-            </Button>
-          </div>
-        ) : confirming ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm text-muted-foreground text-pretty">The current recovery key stops working once a new one is created.</p>
-            <Button variant="danger" onClick={regenerate} disabled={regenerating}>
-              {regenerating ? 'Creating…' : 'Create new key'}
-            </Button>
-            <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <Button variant="secondary" onClick={() => setConfirming(true)}>
-            Regenerate recovery key
-          </Button>
-        )}
+        <p className="text-xs text-muted-foreground text-pretty">
+          Recovery key rotation is not yet available from this screen. Keep your original recovery key stored securely offline.
+        </p>
       </div>
     </Panel>
   )

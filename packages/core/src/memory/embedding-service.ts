@@ -99,9 +99,9 @@ export class MultiProviderEmbeddingService implements EmbeddingProvider {
           const vec = data.data?.[0]?.embedding;
           if (Array.isArray(vec) && vec.length > 0) {
             return {
-              vector: vec,
+              vector: normalizeEmbeddingVector(vec),
               model: this.openaiModel,
-              version: 'v1',
+              version: 'v1-norm',
             };
           }
         }

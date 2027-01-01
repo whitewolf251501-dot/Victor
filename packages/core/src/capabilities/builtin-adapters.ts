@@ -168,29 +168,6 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
   },
 
-  // L1: Draft Message (Explicitly prepares draft only — never claims sent)
-  {
-    capabilityId: 'vic.message.draft' as CapabilityId,
-    version: '1.0.0',
-    execute: async (params) => {
-      const recipient = String(params.recipient ?? '').trim();
-      const text = String(params.text ?? '').trim();
-      if (!recipient && !text) {
-        throw new Error('Draft message requires recipient or text.');
-      }
-      return {
-        data: {
-          recipient,
-          text,
-          staged: true,
-          sent: false,
-          createdAt: new Date().toISOString(),
-        },
-      };
-    },
-    checkHealth: async () => ({ status: 'healthy', latencyMs: 1 }),
-  },
-
   // L1: Prepare Search Query
   {
     capabilityId: 'vic.search.prepare' as CapabilityId,
@@ -348,7 +325,32 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
     checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
   },
 
-  // L2: Delete Memory (Real Postgres delete via MemoryManager)
+  // L2: Update Memory (Real Postgres update via MemoryManager)
+  {
+    capabilityId: 'vic.memory.update' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const manager = new MemoryManager(supabase, ownerId);
+      const memoryId = String(params.memoryId ?? params.id ?? '').trim();
+      const content = String(params.content ?? '').trim();
+      if (!memoryId || !content) {
+        throw new Error('memoryId and content are required.');
+      }
+      const updated = await manager.update(memoryId, { content });
+      return {
+        data: updated,
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'MemoryManager',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
+  },
+
+  // L3: Delete Memory (Real Postgres delete via MemoryManager; requires explicit approval)
   {
     capabilityId: 'vic.memory.delete' as CapabilityId,
     version: '1.0.0',

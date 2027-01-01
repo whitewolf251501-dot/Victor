@@ -17,7 +17,6 @@ function withIdQuery(request: NextRequest, id: string): NextRequest {
   return new NextRequest(url.toString(), {
     method: request.method,
     headers: request.headers,
-    body: request.body,
   });
 }
 

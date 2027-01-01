@@ -378,7 +378,7 @@ export function SettingsFooter({
         ) : status === 'saved' ? (
           <span className="inline-flex items-center gap-2 text-success">
             <StatusDot tone="success" />
-            Saved on this screen. Prototype state only.
+            Saved.
           </span>
         ) : status === 'error' ? (
           <span className="text-danger">Could not save. Try again.</span>

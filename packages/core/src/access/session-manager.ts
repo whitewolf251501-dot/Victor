@@ -66,7 +66,33 @@ export class SessionManager {
   async validateSession(
     sessionToken: string
   ): Promise<{ valid: boolean; session?: DeviceSession; reason?: string }> {
-    const session = this.inMemorySessions.get(sessionToken);
+    let session = this.inMemorySessions.get(sessionToken);
+
+    if (!session && this.supabase) {
+      try {
+        const { data } = await this.supabase
+          .from('device_sessions')
+          .select('id, device_id, owner_id, session_token, last_active, expires_at, is_revoked')
+          .eq('session_token', sessionToken)
+          .maybeSingle();
+
+        if (data) {
+          const loaded: DeviceSession = {
+            sessionId: data.id as SessionId,
+            deviceId: data.device_id,
+            ownerId: data.owner_id,
+            sessionToken: data.session_token,
+            lastActive: data.last_active,
+            expiresAt: data.expires_at,
+            isRevoked: Boolean(data.is_revoked),
+          };
+          session = loaded;
+          this.inMemorySessions.set(sessionToken, loaded);
+        }
+      } catch (err) {
+        console.error('[SessionManager] Error loading session from Supabase:', err);
+      }
+    }
 
     if (!session) {
       return { valid: false, reason: 'Session not found.' };

@@ -296,11 +296,13 @@ export async function executeRegisteredSkill(req: SkillExecutionRequest): Promis
         };
       }
       return {
-        ok: true,
+        ok: false,
         skill: skill.name,
         version: skill.version,
-        status: 'completed',
-        output: { recipient: req.recipient, subject: req.subject, provider: 'resend' },
+        status: 'blocked',
+        error:
+          'Direct email sending is disabled in skill-engine to prevent unverified completions. Use vic.email.send through AuthorityEngine/CapabilityInvoker for receipt-verified delivery.',
+        output: { recipient: req.recipient, subject: req.subject, drafted: true },
         durationMs: Date.now() - startedAt,
       };
     }
@@ -320,12 +322,38 @@ export async function executeRegisteredSkill(req: SkillExecutionRequest): Promis
           durationMs: Date.now() - startedAt,
         };
       }
+      const searchUrl = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(req.query.trim())}&count=5`;
+      const res = await fetch(searchUrl, {
+        headers: {
+          Accept: 'application/json',
+          'X-Subscription-Token': braveKey,
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          skill: skill.name,
+          version: skill.version,
+          status: 'error',
+          error: `Brave Search API failed with HTTP ${res.status}.`,
+          durationMs: Date.now() - startedAt,
+        };
+      }
+      const payload = (await res.json()) as {
+        web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
+      };
+      const results = (payload.web?.results ?? []).slice(0, 5).map((r) => ({
+        title: r.title ?? '',
+        url: r.url ?? '',
+        description: r.description ?? '',
+      }));
       return {
         ok: true,
         skill: skill.name,
         version: skill.version,
         status: 'completed',
-        output: { query: req.query.trim(), provider: 'brave' },
+        output: { query: req.query.trim(), provider: 'brave', resultCount: results.length, results },
         durationMs: Date.now() - startedAt,
       };
     }

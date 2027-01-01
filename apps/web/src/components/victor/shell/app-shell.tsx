@@ -22,6 +22,26 @@ export function AppShell({ onLock }: { onLock: () => void }) {
   const [selection, setSelection] = useState<Selection | null>(null)
   const isLandscape = useMediaQuery(ORBIT_QUERY)
 
+  // Hydrate initial selection from URL query (?ws=&m=) so refresh/back preserve view
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const moduleParam = params.get('m') as ModuleId | null
+    const workspaceParam = params.get('ws') as WorkspaceId | null
+    if (moduleParam) {
+      try {
+        const mod = findModule(moduleParam)
+        setSelection({ workspace: mod.workspace, module: mod.id })
+        return
+      } catch {
+        // ignore unknown module param
+      }
+    }
+    if (workspaceParam && WORKSPACES[workspaceParam]) {
+      setSelection({ workspace: workspaceParam, module: DEFAULT_MODULE[workspaceParam] })
+    }
+  }, [])
+
   const preferred: Selection = {
     workspace: settings?.preferences.defaultWorkspace ?? 'command',
     module: settings?.preferences.defaultModule ?? DEFAULT_MODULE.command,
@@ -41,12 +61,24 @@ export function AppShell({ onLock }: { onLock: () => void }) {
     }
   }, [settings?.preferences.largeText, settings?.preferences.motion])
 
-  const openModule = useCallback((module: ModuleId) => {
-    setSelection({ workspace: findModule(module).workspace, module })
+  const syncUrl = useCallback((next: Selection) => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    url.searchParams.set('ws', next.workspace)
+    url.searchParams.set('m', next.module)
+    window.history.replaceState(null, '', url.toString())
   }, [])
 
+  const openModule = useCallback((module: ModuleId) => {
+    const next = { workspace: findModule(module).workspace, module }
+    setSelection(next)
+    syncUrl(next)
+  }, [syncUrl])
+
   function selectWorkspace(workspace: WorkspaceId) {
-    setSelection({ workspace, module: DEFAULT_MODULE[workspace] })
+    const next = { workspace, module: DEFAULT_MODULE[workspace] }
+    setSelection(next)
+    syncUrl(next)
   }
 
   const orbitProps = {

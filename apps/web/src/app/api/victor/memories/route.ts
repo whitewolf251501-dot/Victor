@@ -68,13 +68,16 @@ export async function GET(request: NextRequest) {
 
     const limit = limitParam ? Math.min(Math.max(1, parseInt(limitParam, 10) || 50), 100) : 50;
 
+    const hasPostFilter = Boolean(categoryParam || importanceParam || (projectParam && projectParam.trim().length > 0));
+    const fetchLimit = !searchParam && hasPostFilter ? Math.min(Math.max(limit * 4, 100), 250) : limit;
+
     let memories = searchParam
       ? await memoryManager.retrieve(searchParam, {
           limit,
           category: categoryParam as MemoryCategory | undefined,
           minImportance: importanceParam as MemoryImportance | undefined,
         })
-      : await memoryManager.getRecent(limit);
+      : await memoryManager.getRecent(fetchLimit);
 
     // Filter by category if not already filtered via retrieve
     if (!searchParam && categoryParam) {

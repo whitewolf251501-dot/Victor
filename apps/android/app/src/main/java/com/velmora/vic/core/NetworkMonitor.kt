@@ -16,9 +16,11 @@ class NetworkMonitor(context: Context) {
     private val _isOnline = MutableStateFlow(checkInitialConnectivity())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
+    private var registered = false
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            _isOnline.value = true
+            _isOnline.value = checkInitialConnectivity()
         }
 
         override fun onLost(network: Network) {
@@ -26,7 +28,8 @@ class NetworkMonitor(context: Context) {
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             _isOnline.value = hasInternet
         }
     }
@@ -37,14 +40,24 @@ class NetworkMonitor(context: Context) {
             .build()
         try {
             connectivityManager.registerNetworkCallback(request, networkCallback)
+            registered = true
         } catch (_: Exception) {}
+    }
+
+    fun unregister() {
+        if (!registered) return
+        try {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {}
+        registered = false
     }
 
     private fun checkInitialConnectivity(): Boolean {
         return try {
             val activeNetwork = connectivityManager.activeNetwork ?: return false
             val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } catch (_: Exception) {
             true
         }

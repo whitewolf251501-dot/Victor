@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Eye, Pencil, Trash2, X } from 'lucide-react'
 import { victorData } from '@/lib/victor/services'
@@ -14,7 +14,7 @@ import { FileImportCard } from '../ui/file-import-card'
 const CATEGORIES = Object.keys(KNOWLEDGE_CATEGORY_LABELS) as KnowledgeCategory[]
 
 export function CommandKnowledge() {
-  const { data: documents } = useKnowledge()
+  const { data: documents, error: loadError } = useKnowledge()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<KnowledgeCategory | 'all'>('all')
   const [selectedDoc, setSelectedDoc] = useState<KnowledgeDocument | null>(null)
@@ -25,7 +25,9 @@ export function CommandKnowledge() {
   const [savingDoc, setSavingDoc] = useState(false)
   const [docError, setDocError] = useState<string | null>(null)
   const [docSuccess, setDocSuccess] = useState<string | null>(null)
+  const docAbortRef = useRef<AbortController | null>(null)
 
+  if (loadError) return <StatusMessage tone="danger">Knowledge library could not be loaded.</StatusMessage>
   if (!documents) return <LoadingText>Loading library…</LoadingText>
 
   const normalisedQuery = query.trim().toLowerCase()
@@ -34,6 +36,9 @@ export function CommandKnowledge() {
     .filter((doc) => !normalisedQuery || `${doc.title} ${doc.summary} ${doc.source}`.toLowerCase().includes(normalisedQuery))
 
   async function openDocument(doc: KnowledgeDocument, editMode: boolean) {
+    docAbortRef.current?.abort()
+    const controller = new AbortController()
+    docAbortRef.current = controller
     setSelectedDoc(doc)
     setEditTitle(doc.title)
     setIsEditing(editMode)
@@ -41,15 +46,23 @@ export function CommandKnowledge() {
     setDocSuccess(null)
     setLoadingDoc(true)
     try {
-      const res = await fetch(`/api/victor/knowledge?id=${encodeURIComponent(doc.id)}`, { cache: 'no-store' })
+      const res = await fetch(`/api/victor/knowledge?id=${encodeURIComponent(doc.id)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Could not load document content.')
-      setDocContent(String(data.content ?? ''))
+      if (!controller.signal.aborted) {
+        setDocContent(String(data.content ?? ''))
+      }
     } catch (err: unknown) {
+      if (controller.signal.aborted) return
       setDocError(err instanceof Error ? err.message : 'Failed to load document.')
       setDocContent('')
     } finally {
-      setLoadingDoc(false)
+      if (!controller.signal.aborted) {
+        setLoadingDoc(false)
+      }
     }
   }
 

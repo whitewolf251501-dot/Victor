@@ -227,7 +227,7 @@ function buildModelRouterFromSettings(settings: DbApiSetting[]): ModelRouter | n
   return new ModelRouter({
     primary: providers[0],
     fallbacks: providers.slice(1),
-    timeoutMs: 4500,
+    timeoutMs: 12000,
   });
 }
 
@@ -452,7 +452,6 @@ export async function assembleIntelligenceContext(params: {
   const baseSystemPrompt =
     buildSystemPrompt({
       ownerName,
-      memories: combinedContext,
       deviceType,
       promptConfig,
     }) + skillsBlock;

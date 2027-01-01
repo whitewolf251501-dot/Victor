@@ -9,21 +9,12 @@ import {
   AuthorityEngine,
 } from '@victor/core';
 import { authenticateRequest, enforceRouteRateLimit } from '@/lib/victor/gateway-core';
+import { DEVICE_EXECUTION_CAPABILITIES } from '@/lib/victor/device-capabilities';
 import type { CapabilityId, OwnerId, IdentityContext } from '@victor/shared';
 
 export const dynamic = 'force-dynamic';
 
-const DEVICE_CAPABILITIES = new Set([
-  'vic.app.launch',
-  'vic.call.make',
-  'vic.message.send',
-  'vic.message.draft',
-  'vic.file.write',
-  'vic.reminder.set',
-  'vic.notification.send',
-  'vic.device.info',
-  'vic.screen.interact',
-]);
+const DEVICE_CAPABILITIES = DEVICE_EXECUTION_CAPABILITIES;
 
 export async function GET(request: NextRequest) {
   try {

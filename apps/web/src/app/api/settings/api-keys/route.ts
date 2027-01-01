@@ -88,8 +88,7 @@ export async function POST(request: NextRequest) {
       .eq('provider', provider)
       .maybeSingle();
 
-    const rawKey = api_key && api_key.trim().length > 0 ? encryptCredential(api_key.trim()) : existing?.api_key;
-    const recordKey = rawKey ? encryptCredential(rawKey) : undefined;
+    const recordKey = api_key && api_key.trim().length > 0 ? encryptCredential(api_key.trim()) : existing?.api_key;
     if (!recordKey) {
       return NextResponse.json({ error: 'API key is required' }, { status: 400 });
     }

@@ -17,6 +17,7 @@ import {
   AuthorityEngine,
 } from '@victor/core';
 import { loadStudioState } from '@/lib/victor/studio-store';
+import { DEVICE_EXECUTION_CAPABILITIES } from '@/lib/victor/device-capabilities';
 import {
   authenticateRequest,
   resolveUserIntelligenceDeps,
@@ -58,12 +59,12 @@ function scheduleAutoMemoryExtraction(params: {
   victorResponse: string;
   conversationId: string;
   memoryManager: MemoryManager;
-}): void {
+}): Promise<void> {
   const { message, victorResponse, conversationId, memoryManager } = params;
   if (parseExplicitMemoryCommand(message) || isConfirmationMessage(message) || isDenialMessage(message)) {
-    return;
+    return Promise.resolve();
   }
-  (async () => {
+  return (async () => {
     try {
       const candidates = extractMemoriesFromMessage(message.trim(), victorResponse);
       for (const candidate of candidates) {
@@ -116,33 +117,6 @@ export interface ChatRequestBody {
     decision: 'approve' | 'deny';
   };
 }
-
-const DEVICE_EXECUTION_CAPABILITIES = new Set([
-  'vic.app.launch',
-  'vic.call.make',
-  'vic.message.send',
-  'vic.message.draft',
-  'vic.file.write',
-  'vic.reminder.set',
-  'vic.alarm.set',
-  'vic.timer.set',
-  'vic.flashlight.toggle',
-  'vic.volume.set',
-  'vic.media.control',
-  'vic.media.play_search',
-  'vic.maps.navigate',
-  'vic.settings.open',
-  'vic.dnd.set',
-  'vic.brightness.set',
-  'vic.alarm.manage',
-  'vic.whatsapp.send',
-  'vic.notifications.read',
-  'vic.notifications.reply',
-  'vic.sms.read',
-  'vic.notification.send',
-  'vic.device.info',
-  'vic.screen.interact',
-]);
 
 function mapCapabilityToDeviceActionType(capabilityId: string): string {
   switch (capabilityId) {
@@ -990,13 +964,29 @@ export async function POST(request: NextRequest) {
           try {
             const candidates = await memoryManager.retrieve(explicitCmd.target!, { limit: 5 });
             if (candidates.length > 0) {
-              await memoryManager.delete(candidates[0].id);
-              victorResponse = 'Bhool gaya. Memory deleted.';
+              const targetMem = candidates[0];
+              const evalRes = await authorityEngine.evaluateOperation({
+                capabilityId: 'vic.memory.delete',
+                params: { id: targetMem.id, preview: targetMem.content.slice(0, 140) },
+                ownerId: user.id,
+                identityContext,
+              });
+              if (!evalRes.authorized && evalRes.requiresApproval && evalRes.approvalToken) {
+                pendingAction = {
+                  token: evalRes.approvalToken,
+                  capabilityId: 'vic.memory.delete',
+                  actionName: 'Delete Memory',
+                  params: { id: targetMem.id, preview: targetMem.content.slice(0, 140) },
+                };
+                victorResponse = `Confirm deletion of this memory? "${targetMem.content.slice(0, 140)}" — Approve or deny to continue.`;
+              } else {
+                victorResponse = evalRes.reason || 'Memory deletion requires owner approval and could not be staged.';
+              }
             } else {
               victorResponse = `Koi aisi memory nahi mili about "${explicitCmd.target}". Nothing deleted.`;
             }
           } catch (delErr: any) {
-            victorResponse = `Database error: Could not delete memory. ${delErr.message}`;
+            victorResponse = `Database error: Could not stage memory deletion. ${delErr.message}`;
           }
         } else if (explicitCmd.type === 'query') {
           try {
@@ -1233,15 +1223,27 @@ export async function POST(request: NextRequest) {
                   const useFastCasual =
                     !imageAttachment && isSimpleGreetingOrSmallTalk(message.trim());
                   let orchestrated: Awaited<ReturnType<typeof runToolOrchestratedChat>> | null = null;
+                  let streamedIncrementally = false;
                   if (useFastCasual) {
-                    const quick = await modelRouter.generateResponse(
+                    const stream = modelRouter.streamResponse(
                       assembled.messages,
                       assembled.systemPrompt
                     );
-                    fullReply = quick.content?.trim() || `Hey ${ownerName}, I'm here and ready.`;
-                    streamModel = quick.metrics?.model;
-                    streamProvider = quick.metrics?.provider;
-                    streamFallbackUsed = Boolean(quick.metrics?.fallbackUsed);
+                    for await (const frame of stream) {
+                      if (frame.chunk) {
+                        streamedIncrementally = true;
+                        fullReply += frame.chunk;
+                        controller.enqueue(
+                          encoder.encode(`data: ${JSON.stringify({ chunk: frame.chunk })}\n\n`)
+                        );
+                      }
+                      if (frame.model) streamModel = frame.model;
+                      if (frame.provider) streamProvider = frame.provider;
+                      if (frame.fallbackUsed) streamFallbackUsed = true;
+                    }
+                    if (!fullReply.trim()) {
+                      fullReply = `Hey ${ownerName}, I'm here and ready.`;
+                    }
                   } else {
                     orchestrated = await runToolOrchestratedChat({
                       modelRouter,
@@ -1267,7 +1269,7 @@ export async function POST(request: NextRequest) {
                     streamFallbackUsed = Boolean(orchestrated.metrics?.fallbackUsed);
                   }
 
-                  if (fullReply) {
+                  if (fullReply && !streamedIncrementally) {
                     const sentences = fullReply.match(/[^.!?\n]+[.!?\n]*/g) ?? [fullReply];
                     for (const sentence of sentences) {
                       if (sentence) {

@@ -21,34 +21,35 @@ export async function GET(request: NextRequest) {
 
   try {
     const dbStart = Date.now();
-    const { count, error } = await supabase
-      .from('memories')
-      .select('*', { count: 'exact', head: true })
-      .eq('owner_id', user.id);
+    const [memRes, devRes, keyRes] = await Promise.all([
+      supabase
+        .from('memories')
+        .select('*', { count: 'exact', head: true })
+        .eq('owner_id', user.id),
+      supabase
+        .from('devices')
+        .select('*', { count: 'exact', head: true })
+        .eq('owner_id', user.id),
+      supabase
+        .from('user_api_settings')
+        .select('provider, model_override')
+        .eq('owner_id', user.id)
+        .eq('is_active', true)
+        .maybeSingle(),
+    ]);
     dbLatency = Date.now() - dbStart;
 
-    if (error) {
+    if (memRes.error) {
       dbStatus = 'degraded';
     } else {
-      memoriesCount = count ?? 0;
+      memoriesCount = memRes.count ?? 0;
     }
 
-    const { count: devCount } = await supabase
-      .from('devices')
-      .select('*', { count: 'exact', head: true })
-      .eq('owner_id', user.id);
-    devicesCount = devCount ?? 0;
+    devicesCount = devRes.count ?? 0;
 
-    const { data: activeKey } = await supabase
-      .from('user_api_settings')
-      .select('provider, model_override')
-      .eq('owner_id', user.id)
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (activeKey) {
-      activeProviderName = activeKey.provider;
-      activeModelName = activeKey.model_override;
+    if (keyRes.data) {
+      activeProviderName = keyRes.data.provider;
+      activeModelName = keyRes.data.model_override;
     }
   } catch {
     dbStatus = 'offline';
@@ -159,7 +160,8 @@ export async function POST(request: NextRequest) {
           authorityLevel: c.authorityLevel,
           status: c.status,
         })),
-        integrityChecksum: 'sha256-verified-release-v1.0.0',
+        integrityChecksum: null,
+        integrityStatus: 'uncomputed',
       };
 
       return NextResponse.json({

@@ -22,33 +22,9 @@ import type {
   OwnerId,
 } from '@victor/shared';
 import { executeRegisteredSkill, normalizeDueDateToIST, type DiscoveredSkill } from './skill-engine';
+import { DEVICE_EXECUTION_CAPABILITIES } from './device-capabilities';
 
-export const DEVICE_EXECUTION_CAPABILITIES = new Set<string>([
-  'vic.app.launch',
-  'vic.call.make',
-  'vic.message.send',
-  'vic.whatsapp.send',
-  'vic.message.draft',
-  'vic.file.write',
-  'vic.reminder.set',
-  'vic.alarm.set',
-  'vic.timer.set',
-  'vic.alarm.manage',
-  'vic.flashlight.toggle',
-  'vic.volume.set',
-  'vic.dnd.set',
-  'vic.brightness.set',
-  'vic.media.control',
-  'vic.media.play_search',
-  'vic.maps.navigate',
-  'vic.settings.open',
-  'vic.notifications.read',
-  'vic.notifications.reply',
-  'vic.sms.read',
-  'vic.notification.send',
-  'vic.device.info',
-  'vic.screen.interact',
-]);
+export { DEVICE_EXECUTION_CAPABILITIES };
 
 export type OrchestratedOutcomeType =
   | 'answer'
@@ -1061,6 +1037,45 @@ function buildDeviceActionEnvelope(
   };
 }
 
+/**
+ * PERF-03: Conservatively prunes tool declarations sent to the LLM based on the
+ * latest user message to reduce prompt token bloat and latency on focused turns.
+ * Falls back to ALL declarations whenever intent spans multiple domains or is ambiguous.
+ */
+export function selectToolDeclarationsForMessages(
+  messages: Message[],
+  allDeclarations: ToolDeclaration[]
+): ToolDeclaration[] {
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  const text = (lastUser?.content ?? '').toLowerCase().trim();
+  if (!text || text.length > 260) return allDeclarations;
+
+  const isWeb = /\b(search|google|look\s*up|latest|news|weather|price|url|website|http|wiki)\b/.test(text);
+  const isMemory = /\b(remember|memory|memories|forget|recall|note\s+that|know\s+about\s+me)\b/.test(text);
+  const isTask = /\b(task|todo|to-do|reminder|remind|deadline|due|schedule|habit|complete|finish)\b/.test(text);
+  const isEmailMsg = /\b(email|mail|whatsapp|sms|text\s+message|call\s+|phone\s+|notify|notification)\b/.test(text);
+  const isDevice = /\b(alarm|timer|flashlight|torch|volume|brightness|dnd|do\s+not\s+disturb|navigate|maps|music|play|pause|open\s+app|launch|settings|screen)\b/.test(text);
+  const isFileSkill = /\b(file|pdf|docx|xlsx|csv|spreadsheet|document|skill|pack)\b/.test(text);
+
+  const matchedCount = [isWeb, isMemory, isTask, isEmailMsg, isDevice, isFileSkill].filter(Boolean).length;
+  if (matchedCount === 0 || matchedCount >= 3) {
+    return allDeclarations;
+  }
+
+  const allowedPrefixes: string[] = [];
+  if (isWeb) allowedPrefixes.push('vic_web_');
+  if (isMemory) allowedPrefixes.push('vic_memory_');
+  if (isTask) allowedPrefixes.push('vic_task_', 'vic_reminder_');
+  if (isEmailMsg) allowedPrefixes.push('vic_email_', 'vic_message_', 'vic_whatsapp_', 'vic_call_', 'vic_sms_', 'vic_notification');
+  if (isDevice) allowedPrefixes.push('vic_alarm_', 'vic_timer_', 'vic_flashlight_', 'vic_volume_', 'vic_brightness_', 'vic_dnd_', 'vic_maps_', 'vic_media_', 'vic_settings_', 'vic_app_', 'vic_device_', 'vic_screen_');
+  if (isFileSkill) allowedPrefixes.push('vic_file_', 'vic_skill_');
+
+  const pruned = allDeclarations.filter((decl) =>
+    allowedPrefixes.some((prefix) => decl.name.startsWith(prefix))
+  );
+  return pruned.length > 0 ? pruned : allDeclarations;
+}
+
 export async function runToolOrchestratedChat(params: {
   modelRouter: ModelRouter;
   messages: Message[];
@@ -1120,7 +1135,8 @@ export async function runToolOrchestratedChat(params: {
       };
     }
 
-    const routed = await modelRouter.generateWithTools(workingMessages, effectiveSystemPrompt, VICTOR_TOOL_DECLARATIONS);
+    const activeToolDeclarations = selectToolDeclarationsForMessages(workingMessages, VICTOR_TOOL_DECLARATIONS);
+    const routed = await modelRouter.generateWithTools(workingMessages, effectiveSystemPrompt, activeToolDeclarations);
     lastMetrics = routed.metrics;
 
     if (!routed.toolCalls || routed.toolCalls.length === 0) {

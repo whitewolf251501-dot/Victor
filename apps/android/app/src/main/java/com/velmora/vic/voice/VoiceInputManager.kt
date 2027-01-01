@@ -183,10 +183,12 @@ class VoiceInputManager(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             val locale = java.util.Locale.getDefault()
-            val langTag = if (locale.country == "IN" || locale.language == "hi" || locale.language == "gu") {
-                "en-IN"
-            } else {
-                locale.toLanguageTag()
+            val langTag = when {
+                VoiceOutputManager.getCurrentLanguageTag().isNotBlank() -> VoiceOutputManager.getCurrentLanguageTag()
+                locale.language == "hi" -> "hi-IN"
+                locale.language == "gu" -> "gu-IN"
+                locale.country == "IN" -> "en-IN"
+                else -> locale.toLanguageTag()
             }
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)

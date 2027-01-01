@@ -17,6 +17,7 @@ const MIGRATION_FILES = [
   '20261119000001_user_api_settings.sql',
   '20261201000001_embedding_vectors.sql',
   '20261208000001_productivity_mvp.sql',
+  '20261225000001_user_studio_state.sql',
 ];
 
 const MIGRATION_TABLE_PROBES: Record<string, string> = {
@@ -24,13 +25,14 @@ const MIGRATION_TABLE_PROBES: Record<string, string> = {
   '20261101000001_victor_foundation.sql': 'memories',
   '20261101000002_vte_pending_approvals.sql': 'pending_approvals',
   '20261101000003_vte_hardening.sql': 'execution_records',
-  '20261101000004_device_pairing_and_revocation.sql': 'device_pairing_codes',
+  '20261101000004_device_pairing_and_revocation.sql': 'device_pairing_requests',
   '20261101000005_memory_knowledge_hardening.sql': 'knowledge_documents',
   '20261101000006_conversation_context_hardening.sql': 'conversation_summaries',
-  '20261101000007_planning_orchestration_hardening.sql': 'task_plans',
+  '20261101000007_planning_orchestration_hardening.sql': 'plans',
   '20261119000001_user_api_settings.sql': 'user_api_settings',
   '20261201000001_embedding_vectors.sql': 'knowledge_chunks',
   '20261208000001_productivity_mvp.sql': 'productivity_items',
+  '20261225000001_user_studio_state.sql': 'user_studio_state',
 };
 
 export async function GET(request: NextRequest) {

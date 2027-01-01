@@ -343,11 +343,18 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'id query param is required' }, { status: 400 });
     }
 
-    await supabase
+    const { error: chunkDeleteError } = await supabase
       .from('knowledge_chunks')
       .delete()
       .eq('document_id', id)
       .eq('owner_id', user.id);
+
+    if (chunkDeleteError) {
+      return NextResponse.json(
+        { error: `Failed to delete document chunks: ${chunkDeleteError.message}` },
+        { status: 500 }
+      );
+    }
 
     const { error: deleteError } = await supabase
       .from('knowledge_documents')

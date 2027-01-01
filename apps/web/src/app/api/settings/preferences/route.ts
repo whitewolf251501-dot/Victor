@@ -77,10 +77,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
 
+    const { data: activeSetting } = await supabase
+      .from('user_api_settings')
+      .select('provider')
+      .eq('owner_id', user.id)
+      .eq('is_active', true)
+      .neq('provider', 'brave')
+      .maybeSingle();
+
     return NextResponse.json({
       saved: true,
       preferences: nextPrefs,
-      snapshot: buildSnapshot(nextPrefs, null),
+      snapshot: buildSnapshot(nextPrefs, activeSetting?.provider ?? null),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Internal Server Error';

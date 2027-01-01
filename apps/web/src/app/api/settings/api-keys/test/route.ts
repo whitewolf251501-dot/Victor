@@ -3,6 +3,33 @@ import { createClient } from '@/lib/supabase/server';
 import { authenticateRequest } from '@/lib/victor/gateway-core';
 import { decryptCredential, SecretSanitizer } from '@victor/core';
 
+function validateExternalBaseUrl(rawUrl: string): { ok: true; normalized: string } | { ok: false; error: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, error: 'Invalid base URL.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Base URL must use HTTPS.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+  ) {
+    return { ok: false, error: 'Base URL cannot target local or private network addresses.' };
+  }
+  return { ok: true, normalized: parsed.origin + parsed.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '') };
+}
+
 export async function POST(request: NextRequest) {
   const startTime = Date.now();
   try {
@@ -58,6 +85,7 @@ export async function POST(request: NextRequest) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           contents: [{ parts: [{ text: 'Reply with one word: ready' }] }],
         }),
@@ -83,6 +111,7 @@ export async function POST(request: NextRequest) {
     } else if (provider === 'brave') {
       const endpoint = 'https://api.search.brave.com/res/v1/web/search?q=test&count=1';
       const res = await fetch(endpoint, {
+        signal: AbortSignal.timeout(10_000),
         headers: {
           Accept: 'application/json',
           'X-Subscription-Token': apiKey,
@@ -91,7 +120,7 @@ export async function POST(request: NextRequest) {
 
       const latency_ms = Date.now() - startTime;
       if (!res.ok) {
-        const errText = await res.text();
+        const errText = SecretSanitizer.sanitizeString(await res.text());
         return NextResponse.json({
           success: false,
           latency_ms,
@@ -117,11 +146,16 @@ export async function POST(request: NextRequest) {
           : provider === 'mistral'
           ? 'mistral-small-latest'
           : 'gpt-4o-mini');
-      const cleanBaseUrl = resolvedBaseUrl.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+      const urlCheck = validateExternalBaseUrl(resolvedBaseUrl);
+      if (!urlCheck.ok) {
+        return NextResponse.json({ success: false, error: urlCheck.error }, { status: 400 });
+      }
+      const cleanBaseUrl = urlCheck.normalized;
       const endpoint = `${cleanBaseUrl}/chat/completions`;
 
       const res = await fetch(endpoint, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
@@ -135,11 +169,12 @@ export async function POST(request: NextRequest) {
 
       const latency_ms = Date.now() - startTime;
       if (!res.ok) {
-        const errText = await res.text();
+        const errText = SecretSanitizer.sanitizeString(await res.text());
         let availableHint = '';
         if (res.status === 404) {
           try {
             const modelsRes = await fetch(`${cleanBaseUrl}/models`, {
+              signal: AbortSignal.timeout(5_000),
               headers: { Authorization: `Bearer ${apiKey}` },
             });
             if (modelsRes.ok) {

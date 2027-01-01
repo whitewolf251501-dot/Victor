@@ -264,17 +264,16 @@
     <div class="close-btn" id="btn-close">✕</div>
   </div>
 
-  <!-- 1. PIN Gate (1234) -->
+  <!-- 1. Legacy Cockpit Disabled (PIN 1234 removed; awaiting owner approval C2 to delete apps/desktop) -->
   <div id="gate-view">
     <div class="glass-card-gate">
-      <div style="font-size: 38px; margin-bottom: 10px;">🔒</div>
-      <h2 style="font-family: monospace; font-size: 16px; letter-spacing: 1px; color: #fff;">SECURITY DIRECTIVE REQUIRED</h2>
-      <p style="font-size: 12px; color: #94a3b8; margin-top: 6px;">ENTER 4-DIGIT PIN TO ACCESS PET SETTINGS</p>
-      
-      <input type="password" id="gate-pin" class="pin-input" maxlength="4" placeholder="••••" autofocus />
-      <div id="gate-err" style="color: #f43f5e; font-size: 11px; font-family: monospace; display: none; margin-bottom: 12px;">INVALID PIN • ACCESS DENIED</div>
-      <button class="glass-btn-primary" id="btn-unlock-gate">AUTHORIZE CONTROLLER</button>
-      <div style="font-size: 10px; color: #64748b; font-family: monospace; margin-top: 16px;">Owner PIN: 1234</div>
+      <div style="font-size: 38px; margin-bottom: 10px;">🛡️</div>
+      <h2 style="font-family: monospace; font-size: 16px; letter-spacing: 1px; color: #fff;">LEGACY DESKTOP COCKPIT RETIRED</h2>
+      <p style="font-size: 12px; color: #94a3b8; margin-top: 8px; line-height: 1.5;">
+        This legacy Electron settings view has been disabled for security (hardcoded PIN gate, localStorage key storage, and unverified ingest stub removed).
+        Use the authenticated Victor Command Centre (<code>/command</code>) and <code>apps/desktop-companion</code> instead.
+      </p>
+      <div style="font-size: 10px; color: #64748b; font-family: monospace; margin-top: 16px;">Status: Disabled pending owner deletion approval (C2)</div>
     </div>
   </div>
 
@@ -378,89 +377,15 @@
       window.victorDesktop?.closeCockpit();
     });
 
-    const pinInput = document.getElementById('gate-pin');
-    const pinErr = document.getElementById('gate-err');
-    const gateView = document.getElementById('gate-view');
-    const cockpitView = document.getElementById('cockpit-view');
-
-    function checkPin() {
-      if (pinInput.value === '1234') {
-        gateView.style.display = 'none';
-        cockpitView.style.display = 'flex';
-        loadLocalSettings();
-      } else {
-        pinErr.style.display = 'block';
-        pinInput.value = '';
-      }
-    }
-
-    document.getElementById('btn-unlock-gate').addEventListener('click', checkPin);
-    pinInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') checkPin();
-    });
-
-    async function testGroqLive() {
-      const pingTag = document.getElementById('live-ping');
-      const pingLog = document.getElementById('ping-log');
-      const key = document.getElementById('key-groq').value.trim();
-
-      pingTag.style.display = 'inline-block';
-      pingTag.className = 'ping-tag';
-      pingTag.innerText = 'PINGING...';
-      pingLog.innerText = 'Executing live inference ping to Groq openai/gpt-oss-120b...';
-
-      const startTime = Date.now();
-      try {
-        const res = await fetch('http://localhost:3000/api/settings/api-keys/test', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: 'groq',
-            api_key: key || undefined,
-            model_override: 'openai/gpt-oss-120b'
-          })
-        });
-        const latency = Date.now() - startTime;
-        const data = await res.json();
-
-        if (res.ok && data.success) {
-          pingTag.className = 'ping-tag ping-live';
-          pingTag.innerText = `ONLINE (${latency}ms)`;
-          pingLog.innerText = `✓ Verified Groq link. Latency: ${latency}ms | Model: openai/gpt-oss-120b`;
-        } else {
-          pingTag.className = 'ping-tag ping-down';
-          pingTag.innerText = 'FAILED';
-          pingLog.innerText = `✗ Ping failed: ${data.error || 'Check Groq API key'}`;
-        }
-      } catch (err) {
-        pingTag.className = 'ping-tag ping-down';
-        pingTag.innerText = 'OFFLINE';
-        pingLog.innerText = '✗ Local gateway unreachable. Ensure Next.js dev server is running on port 3000.';
-      }
-    }
-
-    function saveGroqKey() {
-      const key = document.getElementById('key-groq').value.trim();
-      localStorage.setItem('victor_groq_key', key);
-      alert('Groq API Key saved!');
-    }
-
-    function saveDirectives() {
-      const val = document.getElementById('prompt-directives').value;
-      localStorage.setItem('victor_directives', val);
-      alert('Personality directives saved!');
-    }
-
-    function ingestDoc() {
-      alert('Document ingested into pgvector knowledge base!');
-    }
-
-    function loadLocalSettings() {
-      const savedKey = localStorage.getItem('victor_groq_key');
-      if (savedKey) document.getElementById('key-groq').value = savedKey;
-      const savedPrompt = localStorage.getItem('victor_directives');
-      if (savedPrompt) document.getElementById('prompt-directives').value = savedPrompt;
-    }
+    // Security remediation: hardcoded PIN gate, plaintext localStorage key storage,
+    // and fake ingestDoc() alert have been removed. This legacy view remains locked
+    // until apps/desktop is deleted under owner approval C2.
+    function checkPin() { return false; }
+    function testGroqLive() { return false; }
+    function saveGroqKey() { return false; }
+    function saveDirectives() { return false; }
+    function ingestDoc() { return false; }
+    function loadLocalSettings() { return false; }
   </script>
 </body>
 </html>

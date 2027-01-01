@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 export type AgentActionType = 'file.read' | 'file.list' | 'shell.exec' | 'task.run' | 'device.status';
@@ -58,7 +59,14 @@ export function validateSafePath(requestedPath: string, allowedRoots: string[]):
     return { ok: false, error: 'No allowedRoots configured for this paired agent.' };
   }
 
-  const resolved = path.resolve(requestedPath);
+  let resolved = path.resolve(requestedPath);
+  try {
+    if (fs.existsSync(resolved)) {
+      resolved = fs.realpathSync(resolved);
+    }
+  } catch {
+    return { ok: false, error: `Could not resolve real path for '${requestedPath}'.` };
+  }
   const baseName = path.basename(resolved);
 
   for (const pattern of BLOCKED_FILENAME_PATTERNS) {
@@ -68,7 +76,14 @@ export function validateSafePath(requestedPath: string, allowedRoots: string[]):
   }
 
   const insideRoot = allowedRoots.some((root) => {
-    const resolvedRoot = path.resolve(root);
+    let resolvedRoot = path.resolve(root);
+    try {
+      if (fs.existsSync(resolvedRoot)) {
+        resolvedRoot = fs.realpathSync(resolvedRoot);
+      }
+    } catch {
+      return false;
+    }
     const rel = path.relative(resolvedRoot, resolved);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   });
@@ -82,7 +97,7 @@ export function validateSafePath(requestedPath: string, allowedRoots: string[]):
 
 /**
  * Validates that a command executable is explicitly allowlisted and arguments
- * contain no shell injection metacharacters.
+ * contain no shell injection metacharacters or inline code-eval flags.
  */
 export function validateSafeCommand(
   command: string,
@@ -107,6 +122,9 @@ export function validateSafeCommand(
     }
     if (/^-enc(odedcommand)?$/i.test(arg.trim())) {
       return { ok: false, error: 'Encoded PowerShell commands are forbidden.' };
+    }
+    if (/^(-e|--eval|-p|--print|-c)$/i.test(arg.trim())) {
+      return { ok: false, error: 'Inline script evaluation flags are forbidden.' };
     }
   }
   return { ok: true };

@@ -4,6 +4,7 @@ import { ALL_MODULES, COMMAND_MODULES, DEFAULT_MODULE, STUDIO_MODULES, WORKSPACE
 import { useSettings, useSettingsDraft } from '@/lib/victor/use-victor-data'
 import type { ModuleId, VictorSettings, WorkspaceId } from '@/lib/victor/types'
 import { Field, LoadingText, Panel, SELECT_CLASS, Segmented, SettingsFooter, StatusMessage, Toggle } from '../ui/primitives'
+import { ConfigurationEditor } from './configuration-editor'
 
 type PreferenceSettings = VictorSettings['preferences']
 
@@ -141,6 +142,8 @@ function PreferencesForm({ saved }: { saved: PreferenceSettings }) {
         {ALL_MODULES.length === 0 && <StatusMessage>No modules available.</StatusMessage>}
         <SettingsFooter dirty={form.dirty} status={form.status} onSave={form.save} onCancel={form.cancel} onReset={form.resetToDefaults} />
       </Panel>
+
+      <ConfigurationEditor />
     </div>
   )
 }

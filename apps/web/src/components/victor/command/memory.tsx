@@ -68,8 +68,21 @@ export function CommandMemory() {
   return (
     <div className="space-y-6">
       {proposed.length > 0 && (
-        <Panel title={`Proposed for your review (${proposed.length})`} description="Victor suggests these memories. Nothing is kept until you confirm.">
-          <p className="sr-only">Confirm or decline each proposed memory below.</p>
+        <Panel title={`Proposed for your review (${proposed.length})`} description="Victor suggests these memories. Review their source below.">
+          <ul className="divide-y divide-border">
+            {proposed.map((item) => (
+              <li key={item.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">{item.title}</p>
+                  {item.body && <p className="text-xs text-muted-foreground">{item.body}</p>}
+                  <p className="text-xs text-subtle">
+                    Source: {item.source} · {MEMORY_CATEGORY_LABELS[item.category]}
+                  </p>
+                </div>
+                <Badge tone="warning">Unconfirmed</Badge>
+              </li>
+            ))}
+          </ul>
         </Panel>
       )}
 

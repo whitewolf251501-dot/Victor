@@ -82,6 +82,8 @@ function WorkflowBuilder({ saved }: { saved: Workflow }) {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [nextKind, setNextKind] = useState<NodeKind>('tool')
   const [attempted, setAttempted] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [runReport, setRunReport] = useState<{ ok: boolean; message: string; events?: Array<{ stepId?: string; state?: string; message?: string }> } | null>(null)
   const issues = validateWorkflow(draft)
   const blocked = hasBlockingErrors(issues)
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline)
@@ -112,14 +114,74 @@ function WorkflowBuilder({ saved }: { saved: Workflow }) {
     }
   }
 
+  async function runWorkflow() {
+    setAttempted(true)
+    if (blocked) return
+    setRunning(true)
+    setRunReport(null)
+    try {
+      const steps = draft.nodes
+        .filter((node) => node.kind === 'tool')
+        .map((node, idx, arr) => ({
+          id: node.id || `step-${idx + 1}`,
+          name: node.label || `Step ${idx + 1}`,
+          capabilityId: (node.detail ?? '').trim().split(/\s+/)[0] || '',
+          dependencies: idx > 0 ? [arr[idx - 1].id || `step-${idx}`] : [],
+        }))
+        .filter((step) => step.capabilityId.startsWith('vic.'))
+
+      if (steps.length === 0) {
+        setRunReport({
+          ok: false,
+          message: 'Add at least one Tool step whose Notes start with a valid capability ID (for example: vic.web.search).',
+        })
+        return
+      }
+
+      const res = await fetch('/api/victor/workflows/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal: draft.name, steps }),
+      })
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string
+        plan?: { state?: string; error?: string }
+        events?: Array<{ stepId?: string; state?: string; message?: string }>
+      }
+      if (!res.ok) {
+        setRunReport({ ok: false, message: payload.error || `Workflow execution failed (HTTP ${res.status}).` })
+        return
+      }
+      setRunReport({
+        ok: payload.plan?.state === 'completed',
+        message: `Plan state: ${payload.plan?.state ?? 'unknown'}${payload.plan?.error ? ` — ${payload.plan.error}` : ''}`,
+        events: payload.events,
+      })
+    } catch (caught) {
+      setRunReport({ ok: false, message: caught instanceof Error ? caught.message : 'Network error running workflow.' })
+    } finally {
+      setRunning(false)
+    }
+  }
+
   const nameError = attempted && !draft.name.trim() ? 'Give the workflow a name.' : undefined
 
   return (
     <div className="space-y-6">
       <Panel
         title="Workflow definition"
-        description="Visual builder for ordered processes saved to Control Studio (/api/victor/studio). Workflows are not executed from this editor."
+        description="Visual builder for ordered processes saved to Control Studio (/api/victor/studio) and runnable via the DAG executor (/api/victor/workflows/execute)."
+        action={
+          <Button variant="primary" onClick={() => void runWorkflow()} disabled={running || blocked}>
+            {running ? 'Running…' : 'Run workflow'}
+          </Button>
+        }
       >
+        {runReport && (
+          <div className="mb-4 space-y-2">
+            <StatusMessage tone={runReport.ok ? 'success' : 'danger'}>{runReport.message}</StatusMessage>
+          </div>
+        )}
         <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <Field label="Name" error={nameError} hint={`Up to ${NAME_MAX_LENGTH} characters.`}>
             {(id, describedBy, invalid) => (
