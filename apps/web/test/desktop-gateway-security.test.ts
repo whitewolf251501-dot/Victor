@@ -12,37 +12,9 @@ import {
 
 const DESKTOP_DIR = path.resolve(process.cwd(), '../desktop');
 
-describe('Electron Desktop Security Hardening', () => {
-  it('enforces contextIsolation, webSecurity, sandbox, and disables nodeIntegration in main.js', () => {
-    const mainJs = fs.readFileSync(path.join(DESKTOP_DIR, 'main.js'), 'utf8');
-    assert.equal(mainJs.includes('nodeIntegration: true'), false);
-    assert.equal(mainJs.includes('contextIsolation: false'), false);
-    assert.equal(mainJs.includes('webSecurity: false'), false);
-    assert.match(mainJs, /nodeIntegration:\s*false/);
-    assert.match(mainJs, /contextIsolation:\s*true/);
-    assert.match(mainJs, /webSecurity:\s*true/);
-    assert.match(mainJs, /sandbox:\s*true/);
-    assert.match(mainJs, /setWindowOpenHandler/);
-    assert.match(mainJs, /will-navigate/);
-    assert.match(mainJs, /isAuthorizedIpcSender/);
-  });
-
-  it('exposes only allowlisted IPC methods in preload.js without raw ipcRenderer', () => {
-    const preloadJs = fs.readFileSync(path.join(DESKTOP_DIR, 'preload.js'), 'utf8');
-    assert.match(preloadJs, /contextBridge\.exposeInMainWorld\('victorDesktop'/);
-    assert.match(preloadJs, /openCockpit:\s*\(\)\s*=>\s*ipcRenderer\.send\('open-cockpit'\)/);
-    assert.match(preloadJs, /closeCockpit:\s*\(\)\s*=>\s*ipcRenderer\.send\('close-cockpit'\)/);
-    assert.equal(preloadJs.includes('child_process'), false);
-    assert.equal(preloadJs.includes("require('fs')"), false);
-  });
-
-  it('removes require("electron") from desktop renderer HTML files', () => {
-    const indexHtml = fs.readFileSync(path.join(DESKTOP_DIR, 'index.html'), 'utf8');
-    const cockpitHtml = fs.readFileSync(path.join(DESKTOP_DIR, 'cockpit.html'), 'utf8');
-    assert.equal(indexHtml.includes("require('electron')"), false);
-    assert.equal(cockpitHtml.includes("require('electron')"), false);
-    assert.match(indexHtml, /window\.victorDesktop\?\.openCockpit\(\)/);
-    assert.match(cockpitHtml, /window\.victorDesktop\?\.closeCockpit\(\)/);
+describe('Legacy Electron Desktop Retirement (C2)', () => {
+  it('confirms obsolete apps/desktop directory has been removed', () => {
+    assert.equal(fs.existsSync(DESKTOP_DIR), false);
   });
 });
 

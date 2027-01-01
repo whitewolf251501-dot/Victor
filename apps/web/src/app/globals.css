@@ -239,5 +239,3 @@ body {
   animation: vic-breathe-idle 4s infinite ease-in-out;
 }
 
-@import './dashboard-custom.css';
-

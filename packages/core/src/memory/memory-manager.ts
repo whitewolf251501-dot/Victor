@@ -431,31 +431,12 @@ export class MemoryManager {
   }
 
   /**
-   * Prunes memories based on retention policy (maxAgeDays, excluding critical importances).
+   * Automatic memory pruning is PERMANENTLY DISABLED under Owner Policy F1 (Option A — Strict L3 Approval Forever).
+   * Every permanent memory deletion must go through explicit L3 owner approval via AuthorityEngine / vic.memory.delete.
    */
-  async pruneExpiredMemories(policy: RetentionPolicy): Promise<number> {
-    const maxAgeDays = policy.maxAgeDays ?? 365;
-    const cutoffDate = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
-
-    let query = this.supabase
-      .from('memories')
-      .delete({ count: 'exact' })
-      .eq('owner_id', this.ownerId)
-      .lt('created_at', cutoffDate);
-
-    if (policy.excludeImportances && policy.excludeImportances.length > 0) {
-      query = query.not('importance', 'in', `(${policy.excludeImportances.join(',')})`);
-    }
-
-    if (policy.excludeCategories && policy.excludeCategories.length > 0) {
-      query = query.not('category', 'in', `(${policy.excludeCategories.join(',')})`);
-    }
-
-    const { count, error } = await query;
-    if (error) {
-      throw new Error(`Failed to prune expired memories: ${error.message}`);
-    }
-
-    return count ?? 0;
+  async pruneExpiredMemories(_policy: RetentionPolicy): Promise<number> {
+    throw new Error(
+      'Automatic memory pruning is disabled under Owner Policy F1 (Option A: strict L3 owner approval required for every memory deletion).'
+    );
   }
 }

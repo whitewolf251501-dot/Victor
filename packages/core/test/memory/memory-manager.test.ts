@@ -301,13 +301,15 @@ describe('System 2: MemoryManager Specification Suite', () => {
       updated_at: oldTimestamp,
     });
 
-    const prunedCount = await manager.pruneExpiredMemories({
-      maxAgeDays: 365,
-      excludeImportances: ['critical'],
-    });
+    await assert.rejects(
+      () =>
+        manager.pruneExpiredMemories({
+          maxAgeDays: 365,
+          excludeImportances: ['critical'],
+        }),
+      /Owner Policy F1/
+    );
 
-    assert.equal(prunedCount, 1);
-    assert.equal(mock.memoryStore.length, 1);
-    assert.equal(mock.memoryStore[0].id, 'mem_old_critical');
+    assert.equal(mock.memoryStore.length, 2);
   });
 });

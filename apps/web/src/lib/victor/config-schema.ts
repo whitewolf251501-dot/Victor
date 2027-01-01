@@ -76,7 +76,7 @@ export const DEFAULT_CONFIG_PAYLOAD: VicConfigPayload = {
   socialIntelligence: {},
   personalIntelligence: {},
   executiveIntelligence: {},
-  memory: { autoExtract: true, softDeleteDays: 30 },
+  memory: { autoExtract: true, autoPruneEnabled: false, deletionPolicy: 'strict_l3' },
   proactiveInteraction: { quietHoursEnabled: true },
   autonomyAndPermissions: { defaultDeleteLevel: 3 },
   voiceAndLanguage: { language: 'en-IN', rate: 1.02, pitch: 0.95, provider: 'system' },

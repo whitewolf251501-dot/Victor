@@ -64,7 +64,8 @@ describe('Phase 6 Versioned Config Schema & Dry-Run Preview', () => {
       DEFAULT_CONFIG_PAYLOAD
     );
     assert.equal(merged.memory.autoExtract, false);
-    assert.equal(merged.memory.softDeleteDays, 30);
+    assert.equal(merged.memory.autoPruneEnabled, false);
+    assert.equal(merged.memory.deletionPolicy, 'strict_l3');
     assert.equal(merged.autonomyAndPermissions.defaultDeleteLevel, 3);
   });
 });
