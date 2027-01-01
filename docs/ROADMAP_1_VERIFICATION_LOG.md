@@ -4,11 +4,11 @@
 
 | Timestamp (IST) | Command / Check | Exit Code | Result & Exact Evidence |
 |---|---|---:|---|
-| 2027-01-01 | `F1` strict L3 implementation + `C1`–`C9` cleanup | `0` | `C1` archived to `supabase/archive/`; `C2`–`C5`, `C7`–`C9` deleted; 5 unused deps removed from `apps/web/package.json` (`C6`) |
-| 2027-01-01 | `npm run test` (post `F1` + `C1`–`C9`) | `0` | **264/264 PASS, 0 FAIL** (`@victor/core`: 195/195 · `@victor/web`: 64/64 · `@victor/windows-agent`: 5/5) |
-| 2027-01-01 | `npm run build` (clean `.next/types/`) | `0` | **4/4 packages PASS** (Next.js 15.5.29; 40 API routes; 27/27 static pages; dead `(dashboard)` routes gone) |
-| 2027-01-01 | `npm run type-check` | `0` | **4/4 packages PASS** |
-| 2027-01-01 | `npm run lint` | `0` | **0 ESLint warnings or errors** |
-| 2027-01-01 | Live Supabase (`B1`/`B2`, prior check) | `0` | `seaicpwexrhauggyvsjl` verified; `vector 0.8.2`, `deleted_at`, `embedding_vec`, `SEC-11` `WITH CHECK` live |
-| 2027-01-01 | Live Vercel (`E1`, prior deploy `9dcd42a`) | `0` | `GET /api/victor/gateway` → **`HTTP 200`** + 4 security headers (current `F1`/`C1`–`C9` commit not deployed per owner instruction) |
-| 2027-01-01 | Xiaomi `89o7dmivnjqwmzf6` (`D1`, prior check) | `0` | `app-debug.apk` installed (`Success`), launched (`PID=24058`), **0 crashes** |
+| 2027-01-01 | `git push origin main` (`5d4e2ca`) | `0` | Clean push (parent `a1f0dac`, 35 files, +67/-1,951 lines, no force-push) |
+| 2027-01-01 | `vercel ls --yes` | `0` | `https://web-pwhorefun-whitewolf251501-2827s-projects.vercel.app` → **● Ready (Production, 1m)** |
+| 2027-01-01 | Live Vercel prod smoke probes | `0` | `GET /api/victor/gateway` → **`200`** + 4 security headers (`DENY`, `nosniff`, `strict-origin-when-cross-origin`, `camera=(), geolocation=(), microphone=(self)`); `/config`, `/chat`, `/memories`, `/knowledge`, `/tools` → `401`; `/command` → `307`; `/login`, `/manifest.json`, `/sw.js` → `200` |
+| 2027-01-01 | Isolated backup restore verification (`node`) | `0` | `ok: true`, `807,252` B, `shaMatch: true`, `22/22` tables, `768` rows, `0` mismatches, `5` extensions, `68` RLS policies, `60` indexes |
+| 2027-01-01 | Live Supabase DB integrity (`--read-only`) | `0` | `table_count: 22`, `vector: 0.8.2`, `user_api_settings_owner_all` `with_check: (owner_id = auth.uid())` |
+| 2027-01-01 | `roadmap2Activated=false` invariant check | `0` | Confirmed in `config-schema.ts:158,174,190` and `config/route.ts:104` |
+| 2027-01-01 | Automated suite on `5d4e2ca` (prior verified run) | `0` | `build` 4/4, `type-check` 4/4, `lint` 0 errors, `test` 264/264 PASS |
+| 2027-01-01 | `adb devices -l` | `0` | `89o7dmivnjqwmzf6` attached (`22101316UP` / `rubypro_in`, Android 14 / API 34) |
