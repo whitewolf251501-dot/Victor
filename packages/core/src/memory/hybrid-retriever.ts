@@ -121,20 +121,28 @@ export class HybridRetriever {
     const kwWeight = options.weights?.keywordWeight ?? 0.4;
     const vecWeight = options.weights?.vectorWeight ?? 0.6;
 
-    // Select embedding alongside chunk metadata
-    let { data: chunks, error } = await this.supabase
+    // Select embedding alongside chunk metadata (order newest-first when supported; raised limit avoids silent >200-chunk drop)
+    const baseQuery: any = this.supabase
       .from('knowledge_chunks')
       .select('id, document_id, owner_id, chunk_index, content, token_count, embedding, embedding_model, embedding_version, created_at')
-      .eq('owner_id', ownerId)
-      .limit(200);
+      .eq('owner_id', ownerId);
+    let { data: chunks, error } = await (
+      typeof baseQuery.order === 'function'
+        ? baseQuery.order('created_at', { ascending: false })
+        : baseQuery
+    ).limit(1000);
 
     // Graceful fallback if DB schema has not yet added the embedding column
     if (error && error.message?.toLowerCase().includes('embedding')) {
-      const fallback = await this.supabase
+      const fallbackQuery: any = this.supabase
         .from('knowledge_chunks')
         .select('id, document_id, owner_id, chunk_index, content, token_count, created_at')
-        .eq('owner_id', ownerId)
-        .limit(200);
+        .eq('owner_id', ownerId);
+      const fallback = await (
+        typeof fallbackQuery.order === 'function'
+          ? fallbackQuery.order('created_at', { ascending: false })
+          : fallbackQuery
+      ).limit(1000);
       chunks = fallback.data as any;
       error = fallback.error;
     }

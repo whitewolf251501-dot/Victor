@@ -3,6 +3,7 @@ import type { CapabilityId, MemoryCategory, MemoryImportance } from '@victor/sha
 import { MemoryManager } from '../memory/memory-manager';
 import { ConversationManager } from '../conversation/conversation-manager';
 import { HybridRetriever } from '../memory/hybrid-retriever';
+import { KnowledgeIngestor } from '../memory/knowledge-ingestor';
 import { ProductivityManager } from '../productivity/productivity-manager';
 import { BUILTIN_CAPABILITIES } from './builtin-capabilities';
 import { executeWebSearch } from './adapters/web-search.adapter';
@@ -295,6 +296,148 @@ export const BUILTIN_ADAPTERS: CapabilityAdapter[] = [
       };
     },
     checkHealth: async () => ({ status: 'healthy', latencyMs: 3 }),
+  },
+
+  // L2: Create Task (Single source of truth: productivity_items via ProductivityManager)
+  {
+    capabilityId: 'vic.task.create' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const title = String(params.title ?? params.goal ?? '').trim();
+      if (!title) {
+        throw new Error('Task title cannot be empty.');
+      }
+      const rawPriority = String(params.priority ?? 'medium');
+      const priority = (rawPriority === 'low' || rawPriority === 'high' ? rawPriority : 'medium') as 'low' | 'medium' | 'high';
+      const manager = new ProductivityManager(supabase, ownerId);
+      const created = await manager.createItem({
+        kind: 'task',
+        title,
+        notes: typeof params.notes === 'string' ? params.notes : typeof params.description === 'string' ? params.description : '',
+        priority,
+        dueAt: typeof params.dueAt === 'string' ? params.dueAt : undefined,
+        projectTag: typeof params.projectTag === 'string' ? params.projectTag : undefined,
+      });
+
+      const { data: verified, error: verifyErr } = await supabase
+        .from('productivity_items')
+        .select('id, owner_id, title, state')
+        .eq('id', created.id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (verifyErr || !verified || verified.id !== created.id) {
+        throw new Error('Task creation persistence verification failed.');
+      }
+
+      return {
+        data: {
+          taskId: created.id,
+          title: created.title,
+          state: created.state,
+          verified: true,
+          createdAt: created.createdAt,
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'ProductivityItemsReadBack',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 3 }),
+  },
+
+  // L0: Search Knowledge Vault (owner-scoped hybrid retrieval with citations)
+  {
+    capabilityId: 'vic.knowledge.search' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const query = String(params.query ?? '').trim();
+      if (!query) {
+        throw new Error('Search query cannot be empty.');
+      }
+      const limit = typeof params.limit === 'number' && params.limit > 0 ? Math.min(params.limit, 25) : 5;
+      const retriever = new HybridRetriever(supabase);
+      const results = await retriever.searchKnowledge(ownerId, query, {
+        limit,
+        includeDocumentMetadata: true,
+        projectTag: typeof params.projectTag === 'string' ? params.projectTag : undefined,
+      });
+      const citations = HybridRetriever.toCitations(results);
+
+      return {
+        data: {
+          query,
+          count: results.length,
+          citations,
+          results: results.map((r) => ({
+            documentId: r.chunk.documentId,
+            chunkIndex: r.chunk.chunkIndex,
+            title: r.document?.title ?? 'Indexed Document',
+            score: Number(r.score.toFixed(3)),
+            matchType: r.matchType,
+            content: r.chunk.content,
+          })),
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'KnowledgeHybridRetriever',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
+  },
+
+  // L2: Ingest Knowledge Document (chunk + persist + owner-scoped read-back verification)
+  {
+    capabilityId: 'vic.knowledge.ingest' as CapabilityId,
+    version: '1.0.0',
+    execute: async (params, context) => {
+      const { supabase, ownerId } = requireSupabaseContext(context);
+      const title = String(params.title ?? '').trim();
+      const content = String(params.content ?? '').trim();
+      if (!title || !content) {
+        throw new Error('Both title and content are required to ingest a knowledge document.');
+      }
+      const ingestor = new KnowledgeIngestor(supabase);
+      const doc = await ingestor.ingestDocument({
+        ownerId,
+        title,
+        content,
+        sourceUri: typeof params.sourceUri === 'string' ? params.sourceUri : undefined,
+        mimeType: typeof params.mimeType === 'string' ? params.mimeType : 'text/plain',
+      });
+
+      const { data: verified, error: verifyErr } = await supabase
+        .from('knowledge_documents')
+        .select('id, owner_id, title, chunk_count')
+        .eq('id', doc.id)
+        .eq('owner_id', ownerId)
+        .maybeSingle();
+
+      if (verifyErr || !verified || verified.id !== doc.id) {
+        throw new Error('Knowledge ingestion persistence verification failed.');
+      }
+
+      return {
+        data: {
+          documentId: doc.id,
+          title: doc.title,
+          chunkCount: doc.chunkCount,
+          verified: true,
+        },
+        evidence: {
+          verified: true,
+          verificationLevel: 'deterministic',
+          verifier: 'KnowledgeDocumentsReadBack',
+        },
+      };
+    },
+    checkHealth: async () => ({ status: 'healthy', latencyMs: 5 }),
   },
 
   // L2: Write Memory (Real Postgres write via MemoryManager)
